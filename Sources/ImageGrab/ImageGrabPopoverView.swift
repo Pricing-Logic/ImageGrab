@@ -1,9 +1,32 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ImageGrabPopoverView: View {
+public struct ImageGrabPopoverView: View {
+    /// How the view is being hosted.
+    ///
+    /// `.popover` is the original menu-bar presentation: a fixed 300x400 box with a
+    /// two-column grid. `.panel` is the mini-app bar variant — it fills whatever the
+    /// host's docked panel gives it and drops to a single column, because the panel is
+    /// a tall narrow strip rather than a squarish popover.
+    public enum Layout: Sendable {
+        case popover
+        case panel
+    }
+
     @ObservedObject var viewModel: PopoverViewModel
+    let layout: Layout
     let onClose: () -> Void
+
+    public init(
+        viewModel: PopoverViewModel,
+        layout: Layout = .popover,
+        onClose: @escaping () -> Void
+    ) {
+        self.viewModel = viewModel
+        self.layout = layout
+        self.onClose = onClose
+    }
+
     @State private var copiedID: UUID?
     @State private var copiedTextID: UUID?
     @State private var noTextID: UUID?
@@ -12,7 +35,7 @@ struct ImageGrabPopoverView: View {
     @State private var selectedIDs: Set<UUID> = []
     @State private var copiedSelection = false
 
-    var body: some View {
+    public var body: some View {
         VStack(spacing: 0) {
             // Header
             HStack {
@@ -74,10 +97,7 @@ struct ImageGrabPopoverView: View {
                 .padding()
             } else {
                 ScrollView {
-                    LazyVGrid(columns: [
-                        GridItem(.flexible()),
-                        GridItem(.flexible())
-                    ], spacing: 10) {
+                    LazyVGrid(columns: gridColumns, spacing: 10) {
                         ForEach(viewModel.entries) { entry in
                             captureCell(entry)
                         }
@@ -228,12 +248,23 @@ struct ImageGrabPopoverView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .frame(width: 300, height: 400)
+        .modifier(LayoutFrame(layout: layout))
         .onChange(of: viewModel.entries.map(\.id)) { ids in
             selectedIDs.formIntersection(Set(ids))
             if selectedIDs.isEmpty {
                 copiedSelection = false
             }
+        }
+    }
+
+    /// Two columns in the popover; one in the panel, where width is scarce and the
+    /// natural reading order is a vertical strip.
+    private var gridColumns: [GridItem] {
+        switch layout {
+        case .popover:
+            return [GridItem(.flexible()), GridItem(.flexible())]
+        case .panel:
+            return [GridItem(.flexible())]
         }
     }
 
@@ -307,6 +338,24 @@ struct ImageGrabPopoverView: View {
                     if noTextID == entry.id { noTextID = nil }
                 }
             }
+        }
+    }
+}
+
+// MARK: - Layout frame
+
+/// The popover is a fixed 300x400 box because an `NSPopover` needs an intrinsic size.
+/// The mini-app panel is the opposite: the host owns the width and the window owns the
+/// height, so the view must fill whatever it is handed instead of fighting it.
+private struct LayoutFrame: ViewModifier {
+    let layout: ImageGrabPopoverView.Layout
+
+    func body(content: Content) -> some View {
+        switch layout {
+        case .popover:
+            content.frame(width: 300, height: 400)
+        case .panel:
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
