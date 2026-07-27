@@ -1,0 +1,132 @@
+# ImageGrab — Progress Log
+
+## 2026-07-27 — Decision: ImageGrab becomes a panel in a unified mini-app bar
+
+**Status: designed, not started. No code written yet.**
+
+Source: annotated screenshot at
+`~/Library/Application Support/ImageGrab/Captures/capture-20260727-144608.png`
+(Sam's mark-up — green/blue/red boxes described below).
+
+### The decision
+
+Build a single host app — a thin icon **rail** docked to a screen edge (green in the
+mark-up) plus a wider **panel** (blue) whose contents swap depending on which mini app is
+selected in the rail. Each of Sam's menu-bar tools becomes one panel (red = the ImageGrab
+entry), stacked in the rail as more are added.
+
+**The bar replaces the standalone menu-bar apps.** This is settled — Sam confirmed it.
+It is the load-bearing decision behind everything below: it is why the tools can be linked
+in-process as SPM libraries rather than kept as separate processes talking over XPC.
+Do not re-litigate it without asking; if it ever reverses, the architecture changes shape
+completely (see "Rejected alternative").
+
+Target repo: **`/Users/sam/repos/Tool-Bar/MiniBar`** — settled by Sam 2026-07-27. The host
+sits inside the existing umbrella folder alongside Calc-Bar, ImageGrab and Rightclick-md,
+which keeps local SPM path-dependencies trivial. The earlier `/repos/miniapp-bar-tool`
+suggestion from the mark-up is **superseded**; do not create it.
+
+### Architecture
+
+One host app. One SPM library per tool. Each tool's library vends a small conformance:
+
+```swift
+protocol MiniApp {
+    var icon: Image { get }      // rail button
+    var title: String { get }
+    func panelView() -> AnyView  // rendered into the blue panel
+}
+```
+
+The host owns the rail, the docked window, selection state and panel width. Tools own
+nothing but their own view. The docked window is an `NSPanel` — non-activating, floating
+level, `collectionBehavior` including `.canJoinAllSpaces`. Plain AppKit, no novel
+techniques required.
+
+**Docking: right edge, auto-hiding** — settled by Sam 2026-07-27, matching the mark-up.
+The rail reveals on hover at the screen edge, so the hover-reveal/hide timing and the
+edge-trigger region are real UI work, not an afterthought. ImageGrab already has a
+hot-corner reveal for its capture strip (`212a543`, "top-right band") — read that first
+rather than inventing a second mechanism.
+
+Per Sam's note in the mark-up: each tool's panel is a **compact/vertical variant of its
+existing toolbar**, optimised for a tall narrow strip — not a straight reuse of the
+horizontal menu-bar layout.
+
+### Per-tool readiness (verified 2026-07-27)
+
+| Tool | State | Work needed |
+|---|---|---|
+| **ImageGrab** | Already split: `ImageGrabKit` library (`Sources/ImageGrab/`) + `ImageGrab` executable (`Sources/ImageGrabApp/`) | Least — see below. **Start here.** |
+| **Calc-Bar** | `Package.swift` declares an executable product only, no `.library` | Mechanical lib/exe split first (~1h) |
+| **Rightclick-md** | No `Package.swift` at all | Needs SPM-ifying, or defer |
+| **Sams-Ruler** | Repo exists at `/Users/sam/repos/Sams-Ruler` | Internals **not inspected** — audit before estimating |
+| **VM-Watch** | Repo exists at `/Users/sam/repos/VM-Watch` | Internals **not inspected** — audit before estimating |
+| **Voxary** (voice) | Repo exists at `/Users/sam/repos/Voxary` | Internals **not inspected** — audit before estimating |
+| **CodexBar** | Third-party app by Peter Steinberger, installed at `/Applications/CodexBar.app` (`com.steipete.codexbar`). Not a repo Sam owns | Source is on GitHub — **check the licence**, then either vendor the source as a library or fall back to a rail launcher |
+| **1Password** | Third-party, closed source — **cannot be embedded** | Rail launcher only (see below) |
+
+ImageGrab is the first panel because the hard part is already done.
+`ImageGrabPopoverView` (`Sources/ImageGrab/ImageGrabPopoverView.swift:4`) is a plain
+SwiftUI view driven by `PopoverViewModel` with an `onClose` closure — it drops into a
+panel with a vertical-layout variant and near-zero surgery. The current popover is sized
+300×400 in `AppDelegate.swift:99`; the panel will want its own width.
+
+### The 1Password ceiling
+
+You cannot embed a *running* third-party app's UI. macOS has no API for it — remote view
+controllers are extension-only, and there is no general "menu-bar panel" extension point.
+1Password gets a rail button that launches it, deep-links via `onepassword://`, or shells
+`op`. A launcher, not a panel. Don't burn time hunting for a workaround; there isn't one.
+
+The ceiling is about **binaries, not authorship**. A third-party tool whose source is
+available and is Swift/SPM-shaped (CodexBar) can be vendored into the host like any
+first-party tool — subject to its licence, and accepting that Sam then owns the fork's
+upkeep. Closed-source binaries (1Password) are the hard case.
+
+### Known risks — read before writing code
+
+1. **Code signing identity must be stable from day one.** Single process means the host
+   needs the *union* of every tool's permissions: Screen Recording (ImageGrab),
+   Accessibility (ruler), microphone (Voxary). This repo's `CLAUDE.md` documents the exact
+   failure this causes — an ad-hoc signature changes the app's code identity on every
+   rebuild and macOS silently revokes the TCC grant, presenting as "capture does nothing".
+   Set up real-identity signing in the host's build script *before* the first TCC prompt,
+   mirroring `Scripts/build_app.sh` (auto-detects Apple Development, Team `WAA9GY9XKP`).
+2. **Crash coupling.** One tool taking a fault takes the whole bar down. Accepted cost of
+   the in-process design; worth keeping panel code defensive.
+3. **Capture UI can't be tested headlessly.** ImageGrab's preview/annotation window only
+   appears after a real successful capture, so the panel needs manual end-to-end testing
+   with working Screen Recording permission.
+4. **Don't touch the `Opt+G` native capture path** (`screencapture -i -c`) while porting.
+   Replacing it with `CaptureRegionSelector` has regressed before — see `CLAUDE.md` and
+   `handover.md` "Critical Regression Note".
+
+### Rejected alternative
+
+Separate processes with the host rendering a declarative toolbar description over XPC.
+Keeps permissions and crashes isolated, but constrains every tool to a fixed UI
+vocabulary and adds substantial plumbing. Only worth revisiting if the standalone apps
+must survive alongside the bar — which the decision above rules out.
+
+### Next steps
+
+1. Scaffold the host: SPM package, `NSPanel` + rail, `MiniApp` protocol, panel routing.
+2. Real-identity signing in the host build script **before** first launch (risk 1).
+3. ImageGrab as the first panel — vertical variant of `ImageGrabPopoverView`, consumed
+   from `ImageGrabKit`.
+4. Audit Sams-Ruler / VM-Watch / Voxary; split Calc-Bar into lib + exe.
+5. Decide the retirement path for the standalone `.app` bundles once the bar covers a
+   tool — including removing their stale TCC entries.
+
+### Open questions — all three answered 2026-07-27
+
+- ~~Host repo location?~~ → `/repos/Tool-Bar/MiniBar`.
+- ~~What is "codex bar"?~~ → Peter Steinberger's CodexBar, installed locally, source on
+  GitHub. Licence not yet checked.
+- ~~Rail edge / auto-hide?~~ → Right edge, auto-hiding.
+
+Nothing is now blocking the scaffold.
+
+Rough shape: ~1–2 days for host shell + working ImageGrab panel, then a few hours per
+additional tool that's already SPM-split.

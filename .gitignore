@@ -6,3 +6,12 @@ DerivedData/
 .DS_Store
 captures/
 dist/
+# Muxary briefing (transport cache)
+# north-star.md, rules.md, log.jsonl, and .muxary/lanes.json are repo-owned committed state; the transport/render cache below is per-machine and must never be committed.
+.muxary/actions.jsonl
+.muxary/queue.jsonl
+.muxary/*.cursor
+.muxary/consumer.lock*
+.muxary/home.html
+.muxary/runners.html
+.muxary/status.json
