@@ -53,7 +53,10 @@ public final class CaptureStore {
 
     public func save() {
         guard let data = try? JSONEncoder().encode(entries) else { return }
-        try? data.write(to: metadataURL)
+        // Atomic because a second process reads this file: MiniBar re-reads the
+        // metadata every time its ImageGrab panel appears, and a non-atomic write
+        // lets it catch a half-written file and fall back to a stale list.
+        try? data.write(to: metadataURL, options: .atomic)
     }
 
     @discardableResult
