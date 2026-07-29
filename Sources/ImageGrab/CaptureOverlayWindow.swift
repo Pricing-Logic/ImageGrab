@@ -206,7 +206,7 @@ final class CapturePreviewWindow: NSWindow {
     // MARK: - Annotation toolbar
 
     private func setupAnnotationBar(_ bar: NSView) {
-        let capsule = HUDCapsule(frame: .zero)
+        var capsuleSubviews: [NSView] = []
         var x = DesignTokens.Size.capsulePadding
         let y = DesignTokens.Size.capsulePadding
 
@@ -229,30 +229,40 @@ final class CapturePreviewWindow: NSWindow {
             )
             button.tag = index
             button.toolTip = definition.2
-            button.frame.origin = NSPoint(x: x, y: y)
+            button.frame = NSRect(
+                x: x,
+                y: y,
+                width: DesignTokens.Size.iconButton,
+                height: DesignTokens.Size.iconButton
+            )
             button.isSelectedState = index == DesignTokens.Behavior.defaultToolIndex
-            capsule.addSubview(button)
+            capsuleSubviews.append(button)
             toolButtons.append(button)
             x += DesignTokens.Size.iconButton + DesignTokens.Size.toolbarGap
         }
 
         x += DesignTokens.Spacing.xSmall
-        capsule.addSubview(separatorView(at: x, y: y))
+        capsuleSubviews.append(separatorView(at: x, y: y))
         x += DesignTokens.Spacing.small
 
         let annotationPicker = SwatchPicker(
             selectedColor: annotationOverlay.currentColor,
             customColorToolTip: "Choose a custom annotation colour"
         )
-        annotationPicker.frame.origin = NSPoint(x: x, y: y)
+        annotationPicker.frame = NSRect(
+            x: x,
+            y: y,
+            width: annotationPicker.frame.width,
+            height: annotationPicker.frame.height
+        )
         annotationPicker.onColorChanged = { [weak self] color in
             self?.annotationOverlay.currentColor = color
         }
         annotationColorPicker = annotationPicker
-        capsule.addSubview(annotationPicker)
+        capsuleSubviews.append(annotationPicker)
         x += annotationPicker.frame.width + DesignTokens.Spacing.small
 
-        capsule.addSubview(separatorView(at: x, y: y))
+        capsuleSubviews.append(separatorView(at: x, y: y))
         x += DesignTokens.Spacing.small
 
         let textPicker = SwatchPicker(
@@ -260,15 +270,20 @@ final class CapturePreviewWindow: NSWindow {
             customColorToolTip: "Choose a custom text background colour"
         )
         textPicker.toolTip = "Text background colour"
-        textPicker.frame.origin = NSPoint(x: x, y: y)
+        textPicker.frame = NSRect(
+            x: x,
+            y: y,
+            width: textPicker.frame.width,
+            height: textPicker.frame.height
+        )
         textPicker.onColorChanged = { [weak self] color in
             self?.annotationOverlay.currentTextBackgroundColor = color
         }
         textBackgroundColorPicker = textPicker
-        capsule.addSubview(textPicker)
+        capsuleSubviews.append(textPicker)
         x += textPicker.frame.width + DesignTokens.Spacing.small
 
-        capsule.addSubview(separatorView(at: x, y: y))
+        capsuleSubviews.append(separatorView(at: x, y: y))
         x += DesignTokens.Spacing.small
 
         let undo = IconButton(
@@ -279,9 +294,14 @@ final class CapturePreviewWindow: NSWindow {
         )
         undo.toolTip = "Undo (Cmd+Z)"
         undo.isEnabled = false
-        undo.frame.origin = NSPoint(x: x, y: y)
+        undo.frame = NSRect(
+            x: x,
+            y: y,
+            width: DesignTokens.Size.iconButton,
+            height: DesignTokens.Size.iconButton
+        )
         undoBtn = undo
-        capsule.addSubview(undo)
+        capsuleSubviews.append(undo)
         x += DesignTokens.Size.iconButton + DesignTokens.Size.toolbarGap
 
         let redo = IconButton(
@@ -292,17 +312,23 @@ final class CapturePreviewWindow: NSWindow {
         )
         redo.toolTip = "Redo (Cmd+Shift+Z)"
         redo.isEnabled = false
-        redo.frame.origin = NSPoint(x: x, y: y)
+        redo.frame = NSRect(
+            x: x,
+            y: y,
+            width: DesignTokens.Size.iconButton,
+            height: DesignTokens.Size.iconButton
+        )
         redoBtn = redo
-        capsule.addSubview(redo)
+        capsuleSubviews.append(redo)
         x += DesignTokens.Size.iconButton + DesignTokens.Size.capsulePadding
 
-        capsule.frame = NSRect(
+        let capsule = HUDCapsule(frame: NSRect(
             x: (bar.bounds.width - x) / 2,
             y: DesignTokens.Spacing.small,
             width: x,
             height: DesignTokens.Size.toolbarHeight
-        )
+        ))
+        capsuleSubviews.forEach(capsule.addSubview)
         bar.addSubview(capsule)
         refreshAnnotationControls(showHint: false)
     }
