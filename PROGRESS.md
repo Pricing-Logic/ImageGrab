@@ -1,5 +1,16 @@
 # ImageGrab — Progress Log
 
+## 2026-07-29 — Capsule round 2: solid fill; NSVisualEffectView eliminated
+
+Round 1's frame-order fix was correct but insufficient: live app still drew
+the band empty while the offscreen render probe showed 13 colours — the
+live-only variable was NSVisualEffectView material rendering. Ruling:
+HUDCapsule is now a plain NSView with a solid token fill (capsuleFillNS,
+surface1 @ 0.92) — visually equivalent on the dark band, deterministic
+everywhere. Diagnostics: IMAGEGRAB_DEBUG_DUMP=1 writes the live view
+hierarchy to /tmp/imagegrab-dump.txt on preview setup. Render probe test
+committed (offscreen band must show >2 colours). 82/82 tests.
+
 ## 2026-07-29 — Invisible annotation capsule fixed (Sam-reported, live)
 
 The redesigned toolbar capsule rendered as an empty black band: the
