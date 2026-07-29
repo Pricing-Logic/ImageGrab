@@ -37,6 +37,8 @@ enum DesignTokens {
         static let labelNS = NSColor.labelColor
         static let secondaryLabelNS = NSColor.secondaryLabelColor
         static let clearNS = NSColor.clear
+        static let defaultAnnotationNS = NSColor.systemRed
+        static let defaultTextBackgroundNS = NSColor.white
 
         static let surface0 = SwiftUI.Color(nsColor: surface0NS)
         static let surface1 = SwiftUI.Color(nsColor: surface1NS)
@@ -113,6 +115,9 @@ enum DesignTokens {
         static let glassButton: CGFloat = 24
         static let swatch: CGFloat = 18
         static let swatchSlot: CGFloat = 26
+        static let pickerGlyph: CGFloat = 16
+        static let pickerGlyphPoint: CGFloat = 12
+        static let pickerGlyphGap: CGFloat = 4
         static let dividerLength: CGFloat = 24
         static let dividerWidth: CGFloat = 1
         static let toolbarHeight: CGFloat = 40

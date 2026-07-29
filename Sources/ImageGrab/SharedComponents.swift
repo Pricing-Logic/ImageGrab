@@ -210,6 +210,7 @@ final class SwatchPicker: NSView {
     init(
         selectedColor: NSColor,
         colors: [NSColor] = DesignTokens.Colors.annotationPaletteNS,
+        swatchToolTipPrefix: String = "Annotation colour",
         customColorToolTip: String = "Choose a custom colour"
     ) {
         self.colors = colors
@@ -225,7 +226,8 @@ final class SwatchPicker: NSView {
             let button = SwatchButton(color: color, target: self, action: #selector(swatchClicked(_:)))
             button.tag = index
             button.frame.origin.x = CGFloat(index) * DesignTokens.Size.swatchSlot
-            button.toolTip = "Use annotation colour \(index + 1)"
+            button.toolTip = "\(swatchToolTipPrefix) \(index + 1)"
+            button.setAccessibilityLabel("\(swatchToolTipPrefix) \(index + 1)")
             addSubview(button)
             swatchButtons.append(button)
         }
@@ -295,6 +297,16 @@ final class SwatchPicker: NSView {
         }
         customRingLayer.isHidden = colors.contains { $0.isEqual(selectedColor) }
     }
+
+#if DEBUG
+    var debugPaletteSelection: [Bool] {
+        swatchButtons.map(\.showsSelection)
+    }
+
+    var debugCustomSelection: Bool {
+        !customRingLayer.isHidden
+    }
+#endif
 }
 
 /// Image card shared by the popover grid and the capture strip.

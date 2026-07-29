@@ -1,5 +1,11 @@
 import AppKit
 
+private final class NonHitTestingImageView: NSImageView {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
+}
+
 private final class PreviewActionButton: NSButton {
     var normalBackgroundColor = DesignTokens.Colors.clearNS {
         didSet { updateBackground() }
@@ -160,6 +166,9 @@ final class CapturePreviewWindow: NSWindow {
         clippedCanvas.addSubview(sprites)
 
         let overlay = AnnotationOverlayView(frame: clippedCanvas.bounds)
+        overlay.currentColor = DesignTokens.Colors.defaultAnnotationNS
+        overlay.currentTextBackgroundColor =
+            DesignTokens.Colors.defaultTextBackgroundNS
         overlay.setSourceImage(image)
         overlay.onAnnotationsChanged = { [weak self] in
             self?.updateUndoRedoButtons()
@@ -278,10 +287,29 @@ final class CapturePreviewWindow: NSWindow {
         capsuleSubviews.append(separatorView(at: x, y: y))
         x += DesignTokens.Spacing.small
 
+        let annotationPickerGlyph = pickerGlyph(
+            symbolName: "textformat",
+            accessibilityLabel: "Text colour"
+        )
+        annotationPickerGlyph.identifier =
+            NSUserInterfaceItemIdentifier("annotationTextColorGlyph")
+        annotationPickerGlyph.frame = NSRect(
+            x: x,
+            y: y + ((DesignTokens.Size.iconButton - DesignTokens.Size.pickerGlyph) / 2),
+            width: DesignTokens.Size.pickerGlyph,
+            height: DesignTokens.Size.pickerGlyph
+        )
+        capsuleSubviews.append(annotationPickerGlyph)
+        x += DesignTokens.Size.pickerGlyph + DesignTokens.Size.pickerGlyphGap
+
         let annotationPicker = SwatchPicker(
             selectedColor: annotationOverlay.currentColor,
+            swatchToolTipPrefix: "Text and annotation colour",
             customColorToolTip: "Choose a custom annotation colour"
         )
+        annotationPicker.identifier =
+            NSUserInterfaceItemIdentifier("annotationTextColorPicker")
+        annotationPicker.setAccessibilityLabel("Text and annotation colour")
         annotationPicker.frame = NSRect(
             x: x,
             y: y,
@@ -298,10 +326,29 @@ final class CapturePreviewWindow: NSWindow {
         capsuleSubviews.append(separatorView(at: x, y: y))
         x += DesignTokens.Spacing.small
 
+        let textBackgroundPickerGlyph = pickerGlyph(
+            symbolName: "a.square.fill",
+            accessibilityLabel: "Text background colour"
+        )
+        textBackgroundPickerGlyph.identifier =
+            NSUserInterfaceItemIdentifier("textBackgroundColorGlyph")
+        textBackgroundPickerGlyph.frame = NSRect(
+            x: x,
+            y: y + ((DesignTokens.Size.iconButton - DesignTokens.Size.pickerGlyph) / 2),
+            width: DesignTokens.Size.pickerGlyph,
+            height: DesignTokens.Size.pickerGlyph
+        )
+        capsuleSubviews.append(textBackgroundPickerGlyph)
+        x += DesignTokens.Size.pickerGlyph + DesignTokens.Size.pickerGlyphGap
+
         let textPicker = SwatchPicker(
             selectedColor: annotationOverlay.currentTextBackgroundColor,
+            swatchToolTipPrefix: "Text background colour",
             customColorToolTip: "Choose a custom text background colour"
         )
+        textPicker.identifier =
+            NSUserInterfaceItemIdentifier("textBackgroundColorPicker")
+        textPicker.setAccessibilityLabel("Text background colour")
         textPicker.toolTip = "Text background colour"
         textPicker.frame = NSRect(
             x: x,
@@ -364,6 +411,24 @@ final class CapturePreviewWindow: NSWindow {
         capsuleSubviews.forEach(capsule.addSubview)
         bar.addSubview(capsule)
         refreshAnnotationControls(showHint: false)
+    }
+
+    private func pickerGlyph(
+        symbolName: String,
+        accessibilityLabel: String
+    ) -> NSImageView {
+        let glyph = NonHitTestingImageView()
+        glyph.image = NSImage(
+            systemSymbolName: symbolName,
+            accessibilityDescription: accessibilityLabel
+        )?.withSymbolConfiguration(NSImage.SymbolConfiguration(
+            pointSize: DesignTokens.Size.pickerGlyphPoint,
+            weight: .regular
+        ))
+        glyph.contentTintColor = DesignTokens.Colors.secondaryLabelNS
+        glyph.imageScaling = .scaleProportionallyDown
+        glyph.setAccessibilityElement(false)
+        return glyph
     }
 
     private func separatorView(at x: CGFloat, y: CGFloat) -> NSView {
