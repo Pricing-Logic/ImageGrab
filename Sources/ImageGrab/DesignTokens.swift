@@ -68,6 +68,10 @@ enum DesignTokens {
         static let card: CGFloat = 8
         static let panel: CGFloat = 10
         static let pill: CGFloat = 999
+
+        static func pillFor(_ bounds: CGRect) -> CGFloat {
+            max(.zero, min(bounds.width, bounds.height) / 2)
+        }
     }
 
     enum Spacing {

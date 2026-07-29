@@ -36,7 +36,7 @@ final class IconButton: NSButton {
         imagePosition = .imageOnly
         isBordered = false
         wantsLayer = true
-        layer?.cornerRadius = DesignTokens.Radius.pill
+        updateCornerRadius()
         setAccessibilityLabel(accessibilityLabel)
         setSymbol(symbolName, accessibilityLabel: accessibilityLabel)
         updateAppearance()
@@ -44,6 +44,11 @@ final class IconButton: NSButton {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        updateCornerRadius()
     }
 
     func setSymbol(_ name: String, accessibilityLabel: String) {
@@ -79,6 +84,10 @@ final class IconButton: NSButton {
         didSet { updateAppearance() }
     }
 
+    private func updateCornerRadius() {
+        layer?.cornerRadius = DesignTokens.Radius.pillFor(bounds)
+    }
+
     private func updateAppearance() {
         alphaValue = isEnabled
             ? DesignTokens.Opacity.full
@@ -101,13 +110,22 @@ final class HUDCapsule: NSView {
         appearance = NSAppearance(named: .darkAqua)
         wantsLayer = true
         layer?.backgroundColor = DesignTokens.Colors.capsuleFillNS.cgColor
-        layer?.cornerRadius = DesignTokens.Radius.pill
+        updateCornerRadius()
         layer?.borderColor = DesignTokens.Colors.hairlineNS.cgColor
         layer?.borderWidth = DesignTokens.Size.hairline
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        updateCornerRadius()
+    }
+
+    private func updateCornerRadius() {
+        layer?.cornerRadius = DesignTokens.Radius.pillFor(bounds)
     }
 }
 
@@ -138,7 +156,7 @@ private final class SwatchButton: NSButton {
             width: DesignTokens.Size.swatch,
             height: DesignTokens.Size.swatch
         )
-        colorLayer.cornerRadius = DesignTokens.Radius.pill
+        updateCornerRadius()
         colorLayer.backgroundColor = color.cgColor
         colorLayer.borderColor = DesignTokens.Colors.swatchInnerStrokeNS.cgColor
         colorLayer.borderWidth = DesignTokens.Size.hairline
@@ -158,6 +176,15 @@ private final class SwatchButton: NSButton {
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        updateCornerRadius()
+    }
+
+    private func updateCornerRadius() {
+        colorLayer.cornerRadius = DesignTokens.Radius.pillFor(colorLayer.bounds)
     }
 }
 

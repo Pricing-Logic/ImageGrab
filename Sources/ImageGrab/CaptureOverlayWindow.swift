@@ -124,7 +124,10 @@ final class CapturePreviewWindow: NSWindow {
         let shadowHost = NSView(frame: imageFrame)
         shadowHost.wantsLayer = true
         shadowHost.layer?.backgroundColor = DesignTokens.Colors.surface0NS.cgColor
-        shadowHost.layer?.cornerRadius = DesignTokens.Radius.card
+        shadowHost.layer?.cornerRadius = min(
+            DesignTokens.Radius.card,
+            DesignTokens.Radius.pillFor(shadowHost.bounds)
+        )
         shadowHost.layer?.shadowColor = DesignTokens.Colors.shadowNS.cgColor
         shadowHost.layer?.shadowOpacity = DesignTokens.Elevation.opacity
         shadowHost.layer?.shadowOffset = CGSize(
@@ -135,7 +138,10 @@ final class CapturePreviewWindow: NSWindow {
 
         let clippedCanvas = NSView(frame: shadowHost.bounds)
         clippedCanvas.wantsLayer = true
-        clippedCanvas.layer?.cornerRadius = DesignTokens.Radius.card
+        clippedCanvas.layer?.cornerRadius = min(
+            DesignTokens.Radius.card,
+            DesignTokens.Radius.pillFor(clippedCanvas.bounds)
+        )
         clippedCanvas.layer?.masksToBounds = true
         clippedCanvas.layer?.borderColor = DesignTokens.Colors.hairlineNS.cgColor
         clippedCanvas.layer?.borderWidth = DesignTokens.Size.hairline

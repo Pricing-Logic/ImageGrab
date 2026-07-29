@@ -1,5 +1,15 @@
 import AppKit
 
+private final class QuickViewImageView: NSImageView {
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = min(
+            DesignTokens.Radius.card,
+            DesignTokens.Radius.pillFor(bounds)
+        )
+    }
+}
+
 public enum QuickViewCloseReason {
     case escape
     case outsideClick
@@ -10,7 +20,7 @@ public enum QuickViewCloseReason {
 final class QuickViewPanel: NSPanel, NSWindowDelegate {
     var onClose: ((QuickViewCloseReason) -> Void)?
 
-    private let imageView = NSImageView()
+    private let imageView = QuickViewImageView()
     private var outsideClickMonitor: Any?
     private var escapeKeyMonitor: Any?
     private var pendingCloseReason: QuickViewCloseReason = .window
@@ -49,7 +59,6 @@ final class QuickViewPanel: NSPanel, NSWindowDelegate {
         imageView.imageScaling = .scaleProportionallyDown
         imageView.imageAlignment = .alignCenter
         imageView.wantsLayer = true
-        imageView.layer?.cornerRadius = DesignTokens.Radius.card
         imageView.layer?.borderColor = DesignTokens.Colors.hairlineNS.cgColor
         imageView.layer?.borderWidth = DesignTokens.Size.hairline
         imageView.layer?.shadowColor = DesignTokens.Colors.shadowNS.cgColor
@@ -77,6 +86,7 @@ final class QuickViewPanel: NSPanel, NSWindowDelegate {
             )
         )
         imageView.autoresizingMask = [.width, .height]
+        imageView.layoutSubtreeIfNeeded()
         contentView.addSubview(imageView)
         self.contentView = contentView
 
