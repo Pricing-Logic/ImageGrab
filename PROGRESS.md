@@ -1,5 +1,18 @@
 # ImageGrab — Progress Log
 
+## 2026-07-29 — Invisible toolbar SOLVED: CALayer cornerRadius 999
+
+Three rounds deep, the real cause: DesignTokens.Radius.pill (999) assigned
+raw to CALayers 28-40pt tall renders those layers as NOTHING on macOS
+(invalid radius > half-size; SwiftUI Capsule is safe by construction —
+why MiniBar's identical design worked). Diagnosis path worth keeping:
+offscreen render probe (colour-count in the band) + IMAGEGRAB_DEBUG_DUMP
+live hierarchy proved geometry was perfect, isolating rendering; the
+separators (no radius) drawing while every pill-radius view vanished was
+the tell. Fix: Radius.pillFor(bounds) clamp + layout() overrides at all
+sites; audit also clamped card radii for tiny captures. Probe now renders
+the full window pixel-correct (13 -> 38 band colours). 82/82 tests.
+
 ## 2026-07-29 — Capsule round 2: solid fill; NSVisualEffectView eliminated
 
 Round 1's frame-order fix was correct but insufficient: live app still drew
