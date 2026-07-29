@@ -1,5 +1,15 @@
 # ImageGrab — Progress Log
 
+## 2026-07-29 — Invisible annotation capsule fixed (Sam-reported, live)
+
+The redesigned toolbar capsule rendered as an empty black band: the
+NSVisualEffectView was created at zero frame, populated, then resized —
+that order leaves the material hierarchy visually empty. Now created at
+its final frame before controls are inserted (mirrors the working toast
+path). Structural regression test added (capsule + every control has a
+non-empty frame inside the bar) — note it cannot capture the render-order
+failure itself without screen rendering. 81/81 tests.
+
 ## 2026-07-29 — Full redesign on token system (Kimi-designed, Sam-approved)
 
 DesignTokens (3 dark surfaces, one accent #5E9EFF, radii/spacing sets, one
