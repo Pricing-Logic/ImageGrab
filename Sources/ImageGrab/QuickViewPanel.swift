@@ -14,7 +14,12 @@ final class QuickViewPanel: NSPanel, NSWindowDelegate {
     private var outsideClickMonitor: Any?
     private var escapeKeyMonitor: Any?
     private var pendingCloseReason: QuickViewCloseReason = .window
-    private let pinButton = NSButton()
+    private lazy var pinButton = IconButton(
+        symbolName: "pin",
+        accessibilityLabel: "Pin preview on top",
+        target: self,
+        action: #selector(togglePin)
+    )
 
     private(set) var isPinned = false {
         didSet { updatePinButtonAppearance() }
@@ -38,19 +43,38 @@ final class QuickViewPanel: NSPanel, NSWindowDelegate {
         isMovableByWindowBackground = true
         collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
         delegate = self
+        appearance = NSAppearance(named: .darkAqua)
+        backgroundColor = DesignTokens.Colors.surface0NS
 
         imageView.imageScaling = .scaleProportionallyDown
         imageView.imageAlignment = .alignCenter
+        imageView.wantsLayer = true
+        imageView.layer?.cornerRadius = DesignTokens.Radius.card
+        imageView.layer?.borderColor = DesignTokens.Colors.hairlineNS.cgColor
+        imageView.layer?.borderWidth = DesignTokens.Size.hairline
+        imageView.layer?.shadowColor = DesignTokens.Colors.shadowNS.cgColor
+        imageView.layer?.shadowOpacity = DesignTokens.Elevation.opacity
+        imageView.layer?.shadowOffset = CGSize(
+            width: .zero,
+            height: -DesignTokens.Elevation.y
+        )
+        imageView.layer?.shadowRadius = DesignTokens.Elevation.blur
 
         let contentView = NSView(frame: NSRect(origin: .zero, size: contentSize))
         contentView.wantsLayer = true
-        contentView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        contentView.layer?.backgroundColor = DesignTokens.Colors.surface0NS.cgColor
 
         imageView.frame = NSRect(
-            x: 16,
-            y: 16,
-            width: max(contentSize.width - 32, 0),
-            height: max(contentSize.height - 32, 0)
+            x: DesignTokens.Size.quickViewInset,
+            y: DesignTokens.Size.quickViewInset,
+            width: max(
+                contentSize.width - (DesignTokens.Size.quickViewInset * 2),
+                .zero
+            ),
+            height: max(
+                contentSize.height - (DesignTokens.Size.quickViewInset * 2),
+                .zero
+            )
         )
         imageView.autoresizingMask = [.width, .height]
         contentView.addSubview(imageView)
@@ -63,14 +87,21 @@ final class QuickViewPanel: NSPanel, NSWindowDelegate {
     }
 
     private func installPinButton() {
-        pinButton.bezelStyle = .texturedRounded
-        pinButton.isBordered = false
-        pinButton.target = self
-        pinButton.action = #selector(togglePin)
         updatePinButtonAppearance()
 
-        let accessoryView = NSView(frame: NSRect(x: 0, y: 0, width: 30, height: 24))
-        pinButton.frame = NSRect(x: 4, y: 2, width: 22, height: 20)
+        let accessoryView = NSView(frame: NSRect(
+            origin: .zero,
+            size: NSSize(
+                width: DesignTokens.Size.quickViewAccessoryWidth,
+                height: DesignTokens.Size.quickViewAccessoryHeight
+            )
+        ))
+        pinButton.frame = NSRect(
+            x: DesignTokens.Spacing.xSmall,
+            y: .zero,
+            width: DesignTokens.Size.iconButton,
+            height: DesignTokens.Size.iconButton
+        )
         accessoryView.addSubview(pinButton)
 
         let accessory = NSTitlebarAccessoryViewController()
@@ -86,8 +117,8 @@ final class QuickViewPanel: NSPanel, NSWindowDelegate {
     private func updatePinButtonAppearance() {
         let symbolName = isPinned ? "pin.fill" : "pin"
         let description = isPinned ? "Unpin preview" : "Pin preview on top"
-        pinButton.image = NSImage(systemSymbolName: symbolName, accessibilityDescription: description)
-        pinButton.contentTintColor = isPinned ? .controlAccentColor : .secondaryLabelColor
+        pinButton.setSymbol(symbolName, accessibilityLabel: description)
+        pinButton.isSelectedState = isPinned
         pinButton.toolTip = isPinned
             ? "Unpin — preview will close when you click elsewhere"
             : "Pin on top — keep this preview above other windows"
@@ -180,7 +211,10 @@ final class QuickViewPanel: NSPanel, NSWindowDelegate {
     private static func panelContentSize(on screen: NSScreen?) -> NSSize {
         let targetScreen = screen ?? screenContainingMouse() ?? NSScreen.main ?? NSScreen.screens.first
         let visibleFrame = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        return NSSize(width: visibleFrame.width * 0.60, height: visibleFrame.height * 0.60)
+        return NSSize(
+            width: visibleFrame.width * DesignTokens.Size.quickViewScreenFraction,
+            height: visibleFrame.height * DesignTokens.Size.quickViewScreenFraction
+        )
     }
 
     private static func centeredFrame(for contentSize: NSSize, on screen: NSScreen?, panel: NSPanel) -> NSRect {

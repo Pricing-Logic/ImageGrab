@@ -1,10 +1,10 @@
 import AppKit
 
 private final class PreviewActionButton: NSButton {
-    var normalBackgroundColor: NSColor = .controlBackgroundColor {
+    var normalBackgroundColor = DesignTokens.Colors.clearNS {
         didSet { updateBackground() }
     }
-    var highlightedBackgroundColor: NSColor = .selectedControlColor {
+    var highlightedBackgroundColor = DesignTokens.Colors.surface2HoverNS {
         didSet { updateBackground() }
     }
 
@@ -17,42 +17,49 @@ private final class PreviewActionButton: NSButton {
     }
 
     private func updateBackground() {
-        alphaValue = isEnabled ? 1 : 0.55
-        layer?.backgroundColor = (isHighlighted ? highlightedBackgroundColor : normalBackgroundColor).cgColor
+        alphaValue = isEnabled
+            ? DesignTokens.Opacity.full
+            : DesignTokens.Opacity.disabled
+        layer?.backgroundColor = (
+            isHighlighted ? highlightedBackgroundColor : normalBackgroundColor
+        ).cgColor
     }
 }
 
-// Preview window shown AFTER native screencapture, for review before saving
+/// Preview window shown after native capture for markup, rearrangement, OCR,
+/// naming, and save/copy. This redesign only changes presentation.
 @MainActor
 final class CapturePreviewWindow: NSWindow {
     private let onSave: @MainActor (NSImage, Bool, String?) -> Void
     private let onCancel: @MainActor () -> Void
     private let capturedImage: NSImage
+
     private var annotationOverlay: AnnotationOverlayView!
     private var spriteLayer: SpriteLayerView!
     private var rearrangeBtn: PreviewActionButton!
     private var rearrangeActive = false
-    private var undoBtn: NSButton!
-    private var redoBtn: NSButton!
-    private var textBackgroundColorWell: NSColorWell!
-    private var annotationSettingsContainer: NSView!
-    private var annotationSettingsHint: NSTextField!
-    private var blurControls: [NSView] = []
-    private var arrowControls: [NSView] = []
-    private var blurSlider: NSSlider!
-    private var blurValueLabel: NSTextField!
-    private var arrowHeadSlider: NSSlider!
-    private var arrowHeadValueLabel: NSTextField!
-    private var arrowTailSlider: NSSlider!
-    private var arrowTailValueLabel: NSTextField!
+    private var undoBtn: IconButton!
+    private var redoBtn: IconButton!
+    private var toolButtons: [IconButton] = []
+    private var annotationColorPicker: SwatchPicker!
+    private var textBackgroundColorPicker: SwatchPicker!
+    private var blurSlider: NSSlider?
+    private var blurValueLabel: NSTextField?
+    private var arrowHeadSlider: NSSlider?
+    private var arrowHeadValueLabel: NSTextField?
+    private var arrowTailSlider: NSSlider?
+    private var arrowTailValueLabel: NSTextField?
+    private var settingsPopover: NSPopover?
+    private weak var annotationBar: NSView?
+    private weak var hintToast: HUDCapsule?
     private var filenameField: NSTextField!
     private var copyTextBtn: NSButton!
-    private var colorButtons: [NSButton] = []
     private var ocrPopover: NSPopover?
     private var ocrPopoverDelegate: OCRPopoverCloseHandler?
 
-    private let presetColors: [NSColor] = [.systemRed, .systemBlue, .systemGreen, .systemYellow, .black, .white]
-    private let presetColorNames = ["Red", "Blue", "Green", "Yellow", "Black", "White"]
+    private let tools: [AnnotationTool] = [
+        .pen, .box, .arrow, .text, .blur, .numberBadge, .badge
+    ]
 
     init(
         image: NSImage,
@@ -60,30 +67,25 @@ final class CapturePreviewWindow: NSWindow {
         onSave: @escaping @MainActor (NSImage, Bool, String?) -> Void,
         onCancel: @escaping @MainActor () -> Void
     ) {
-        self.capturedImage = image
+        capturedImage = image
         self.onSave = onSave
         self.onCancel = onCancel
 
-        // Size the window to fit the image (capped at 80% of screen)
         let screen = NSScreen.main ?? NSScreen.screens[0]
-        let maxW = screen.frame.width * 0.8
-        let maxH = screen.frame.height * 0.8
+        let maxW = screen.frame.width * DesignTokens.Size.previewScreenFraction
+        let maxH = screen.frame.height * DesignTokens.Size.previewScreenFraction
         let imgW = image.size.width
         let imgH = image.size.height
-
-        let bottomBarH: CGFloat = 50
-        let annotBarH: CGFloat = 40
-
-        let scale = min(1.0, min(maxW / imgW, (maxH - bottomBarH - annotBarH) / imgH))
+        let bottomBarH = DesignTokens.Size.bottomBarHeight
+        let toolbarAreaH = DesignTokens.Size.toolbarAreaHeight
+        let scale = min(
+            1,
+            min(maxW / imgW, (maxH - bottomBarH - toolbarAreaH) / imgH)
+        )
         let displayW = imgW * scale
         let displayH = imgH * scale
-
-        // Minimum width so toolbars/buttons are always visible
-        // Must fit the annotation toolbar: tools + contextual settings + colours
-        // on the left (~821pt) and Rearrange/Copy Text (246pt) on the right.
-        let minWindowW: CGFloat = 1080
-        let windowW = max(displayW, minWindowW)
-        let totalH = displayH + bottomBarH + annotBarH
+        let windowW = max(displayW, DesignTokens.Size.minimumPreviewWidth)
+        let totalH = displayH + bottomBarH + toolbarAreaH
 
         let windowRect = NSRect(
             x: (screen.frame.width - windowW) / 2,
@@ -102,51 +104,97 @@ final class CapturePreviewWindow: NSWindow {
         title = "ImageGrab Preview"
         level = .floating
         isReleasedWhenClosed = false
+        appearance = NSAppearance(named: .darkAqua)
+        backgroundColor = DesignTokens.Colors.surface0NS
 
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: windowW, height: totalH))
+        let container = NSView(frame: NSRect(
+            origin: .zero,
+            size: NSSize(width: windowW, height: totalH)
+        ))
+        container.wantsLayer = true
+        container.layer?.backgroundColor = DesignTokens.Colors.surface0NS.cgColor
 
-        // Center image horizontally if window is wider than image
         let imageX = (windowW - displayW) / 2
+        let imageFrame = NSRect(
+            x: imageX,
+            y: bottomBarH,
+            width: displayW,
+            height: displayH
+        )
+        let shadowHost = NSView(frame: imageFrame)
+        shadowHost.wantsLayer = true
+        shadowHost.layer?.backgroundColor = DesignTokens.Colors.surface0NS.cgColor
+        shadowHost.layer?.cornerRadius = DesignTokens.Radius.card
+        shadowHost.layer?.shadowColor = DesignTokens.Colors.shadowNS.cgColor
+        shadowHost.layer?.shadowOpacity = DesignTokens.Elevation.opacity
+        shadowHost.layer?.shadowOffset = CGSize(
+            width: .zero,
+            height: -DesignTokens.Elevation.y
+        )
+        shadowHost.layer?.shadowRadius = DesignTokens.Elevation.blur
 
-        // Image view with yellow border
-        let imageView = NSImageView(frame: NSRect(x: imageX, y: bottomBarH, width: displayW, height: displayH))
+        let clippedCanvas = NSView(frame: shadowHost.bounds)
+        clippedCanvas.wantsLayer = true
+        clippedCanvas.layer?.cornerRadius = DesignTokens.Radius.card
+        clippedCanvas.layer?.masksToBounds = true
+        clippedCanvas.layer?.borderColor = DesignTokens.Colors.hairlineNS.cgColor
+        clippedCanvas.layer?.borderWidth = DesignTokens.Size.hairline
+
+        let imageView = NSImageView(frame: clippedCanvas.bounds)
         imageView.image = image
         imageView.imageScaling = .scaleProportionallyUpOrDown
-        imageView.wantsLayer = true
-        imageView.layer?.borderColor = NSColor.systemYellow.cgColor
-        imageView.layer?.borderWidth = 3
-        container.addSubview(imageView)
+        clippedCanvas.addSubview(imageView)
 
-        // Sprite layer (between image and annotations): lifts regions of the
-        // screenshot into draggable pieces. Display-only until rearrange mode is on.
-        let sprites = SpriteLayerView(frame: NSRect(x: imageX, y: bottomBarH, width: displayW, height: displayH))
+        let sprites = SpriteLayerView(frame: clippedCanvas.bounds)
         sprites.setSource(image)
-        sprites.onSpritesChanged = { [weak self] in self?.updateUndoRedoButtons() }
+        sprites.onSpritesChanged = { [weak self] in
+            self?.updateUndoRedoButtons()
+        }
         spriteLayer = sprites
-        container.addSubview(sprites)
+        clippedCanvas.addSubview(sprites)
 
-        // Annotation overlay (on top of image + sprites, same frame)
-        let overlay = AnnotationOverlayView(frame: NSRect(x: imageX, y: bottomBarH, width: displayW, height: displayH))
+        let overlay = AnnotationOverlayView(frame: clippedCanvas.bounds)
         overlay.setSourceImage(image)
-        overlay.onAnnotationsChanged = { [weak self] in self?.updateUndoRedoButtons() }
-        overlay.onSelectionChanged = { [weak self] in self?.refreshAnnotationControls() }
+        overlay.onAnnotationsChanged = { [weak self] in
+            self?.updateUndoRedoButtons()
+        }
+        overlay.onSelectionChanged = { [weak self] in
+            self?.refreshAnnotationControls()
+        }
         annotationOverlay = overlay
-        container.addSubview(overlay)
+        clippedCanvas.addSubview(overlay)
+
         sprites.onSpritesChanged = { [weak self] in
             guard let self else { return }
-            self.annotationOverlay.setSourceImage(self.spriteLayer.compositeOnto(image: self.capturedImage))
+            self.annotationOverlay.setSourceImage(
+                self.spriteLayer.compositeOnto(image: self.capturedImage)
+            )
             self.updateUndoRedoButtons()
         }
 
-        // Annotation toolbar (above image)
-        let annotBar = NSView(frame: NSRect(x: 0, y: bottomBarH + displayH, width: windowW, height: annotBarH))
+        shadowHost.addSubview(clippedCanvas)
+        container.addSubview(shadowHost)
+
+        let annotBar = NSView(frame: NSRect(
+            x: .zero,
+            y: bottomBarH + displayH,
+            width: windowW,
+            height: toolbarAreaH
+        ))
         annotBar.wantsLayer = true
-        annotBar.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        annotBar.layer?.backgroundColor = DesignTokens.Colors.surface0NS.cgColor
+        annotationBar = annotBar
         setupAnnotationBar(annotBar)
         container.addSubview(annotBar)
 
-        // Bottom toolbar (save/cancel)
-        let bottomBar = NSView(frame: NSRect(x: 0, y: 0, width: windowW, height: bottomBarH))
+        let bottomBar = NSView(frame: NSRect(
+            x: .zero,
+            y: .zero,
+            width: windowW,
+            height: bottomBarH
+        ))
+        bottomBar.wantsLayer = true
+        bottomBar.layer?.backgroundColor = DesignTokens.Colors.surface1NS.cgColor
         setupBottomBar(bottomBar, width: windowW, imgW: imgW, imgH: imgH)
         container.addSubview(bottomBar)
 
@@ -158,268 +206,469 @@ final class CapturePreviewWindow: NSWindow {
     // MARK: - Annotation toolbar
 
     private func setupAnnotationBar(_ bar: NSView) {
-        var x: CGFloat = 12
+        let capsule = HUDCapsule(frame: .zero)
+        var x = DesignTokens.Size.capsulePadding
+        let y = DesignTokens.Size.capsulePadding
 
-        // Tool segmented control
-        let tools = NSSegmentedControl()
-        tools.segmentCount = 7
-        tools.trackingMode = .selectOne
-        tools.setImage(NSImage(systemSymbolName: "pencil.tip", accessibilityDescription: "Pen")!, forSegment: 0)
-        tools.setImage(NSImage(systemSymbolName: "rectangle", accessibilityDescription: "Box")!, forSegment: 1)
-        tools.setImage(NSImage(systemSymbolName: "arrow.up.right", accessibilityDescription: "Arrow")!, forSegment: 2)
-        tools.setImage(NSImage(systemSymbolName: "textformat", accessibilityDescription: "Text")!, forSegment: 3)
-        tools.setImage(NSImage(systemSymbolName: "drop.halffull", accessibilityDescription: "Blur")!, forSegment: 4)
-        tools.setImage(NSImage(systemSymbolName: "1.circle.fill", accessibilityDescription: "Numbered badge")!, forSegment: 5)
-        tools.setLabel("NOPE!", forSegment: 6)
-        for segment in 0..<6 { tools.setWidth(36, forSegment: segment) }
-        tools.setWidth(62, forSegment: 6)
-        tools.setToolTip("Draw a pixel-blurred area", forSegment: 4)
-        tools.setToolTip("Drop numbered step badges: each click places the next number", forSegment: 5)
-        tools.setToolTip("Add a movable NOPE! badge", forSegment: 6)
-        tools.setToolTip("Draw an arrow; select it to edit colour, head and tail", forSegment: 2)
-        tools.selectedSegment = 1 // default to box
-        tools.target = self
-        tools.action = #selector(toolChanged(_:))
-        tools.frame = NSRect(x: x, y: 6, width: 284, height: 28)
-        bar.addSubview(tools)
-        x += 284 + 12
+        let toolDefinitions = [
+            ("pencil.tip", "Pen", "Draw freehand"),
+            ("rectangle.dashed", "Box", "Draw a box"),
+            ("arrow.up.right", "Arrow", "Draw an arrow; click again for head and tail settings"),
+            ("textformat", "Text", "Add editable text"),
+            ("circle.hexagongrid.fill", "Blur", "Draw pixel blur; click again for strength"),
+            ("number.circle.fill", "Numbered badge", "Drop numbered step badges"),
+            ("hand.raised.slash", "NOPE! stamp", "Add a movable NOPE! badge")
+        ]
 
-        let settings = NSView(frame: NSRect(x: x, y: 0, width: 184, height: 40))
-        annotationSettingsContainer = settings
-        setupContextualAnnotationControls(in: settings)
-        bar.addSubview(settings)
-        x += 184 + 8
-
-        // Separator
-        let sep1 = separatorView(at: x, height: 24, y: 8)
-        bar.addSubview(sep1)
-        x += 13
-
-        // Color buttons
-        for (i, color) in presetColors.enumerated() {
-            let btn = NSButton(frame: NSRect(x: x, y: 8, width: 24, height: 24))
-            btn.title = ""
-            btn.isBordered = false
-            btn.wantsLayer = true
-            btn.layer?.cornerRadius = 12
-            btn.layer?.backgroundColor = color.cgColor
-            btn.tag = i
-            btn.target = self
-            btn.action = #selector(colorChanged(_:))
-            btn.toolTip = "\(presetColorNames[i]) annotation colour"
-            btn.setAccessibilityLabel("\(presetColorNames[i]) annotation colour")
-
-            if i == 0 {
-                btn.layer?.borderColor = NSColor.controlAccentColor.cgColor
-                btn.layer?.borderWidth = 2.5
-            } else {
-                btn.layer?.borderColor = NSColor.gray.withAlphaComponent(0.5).cgColor
-                btn.layer?.borderWidth = 1
-            }
-
-            bar.addSubview(btn)
-            colorButtons.append(btn)
-            x += 30
+        for (index, definition) in toolDefinitions.enumerated() {
+            let button = IconButton(
+                symbolName: definition.0,
+                accessibilityLabel: definition.1,
+                target: self,
+                action: #selector(toolChanged(_:))
+            )
+            button.tag = index
+            button.toolTip = definition.2
+            button.frame.origin = NSPoint(x: x, y: y)
+            button.isSelectedState = index == DesignTokens.Behavior.defaultToolIndex
+            capsule.addSubview(button)
+            toolButtons.append(button)
+            x += DesignTokens.Size.iconButton + DesignTokens.Size.toolbarGap
         }
-        x += 4
 
-        // Separator
-        let sep2 = separatorView(at: x, height: 24, y: 8)
-        bar.addSubview(sep2)
-        x += 13
+        x += DesignTokens.Spacing.xSmall
+        capsule.addSubview(separatorView(at: x, y: y))
+        x += DesignTokens.Spacing.small
 
-        // Text background color
-        let textBgWell = NSColorWell(frame: NSRect(x: x, y: 6, width: 28, height: 28))
-        textBgWell.color = annotationOverlay.currentTextBackgroundColor
-        textBgWell.toolTip = "Text background color"
-        if #available(macOS 13.0, *) {
-            textBgWell.colorWellStyle = .minimal
-        }
-        textBgWell.target = self
-        textBgWell.action = #selector(textBackgroundColorChanged(_:))
-        textBackgroundColorWell = textBgWell
-        bar.addSubview(textBgWell)
-        x += 34
-
-        // Separator
-        let sep3 = separatorView(at: x, height: 24, y: 8)
-        bar.addSubview(sep3)
-        x += 13
-
-        // Undo button
-        let undo = NSButton(frame: NSRect(x: x, y: 6, width: 28, height: 28))
-        undo.image = NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: "Undo")!
-        undo.isBordered = false
-        undo.target = self
-        undo.action = #selector(undoClicked)
-        undo.isEnabled = false
-        undo.toolTip = "Undo (Cmd+Z)"
-        undoBtn = undo
-        bar.addSubview(undo)
-        x += 32
-
-        let redo = NSButton(frame: NSRect(x: x, y: 6, width: 28, height: 28))
-        redo.image = NSImage(systemSymbolName: "arrow.uturn.forward", accessibilityDescription: "Redo")!
-        redo.isBordered = false
-        redo.target = self
-        redo.action = #selector(redoClicked)
-        redo.isEnabled = false
-        redo.toolTip = "Redo (Cmd+Shift+Z)"
-        redoBtn = redo
-        bar.addSubview(redo)
-
-        let copyTextW: CGFloat = 116
-        let rearrangeW: CGFloat = 110
-        let rearrange = styledPreviewButton(
-            title: "Rearrange",
-            frame: NSRect(x: bar.frame.width - copyTextW - 12 - 8 - rearrangeW, y: 6, width: rearrangeW, height: 28),
-            backgroundColor: .controlBackgroundColor,
-            highlightedColor: .selectedControlColor,
-            textColor: .labelColor,
-            action: #selector(toggleRearrange),
-            borderColor: NSColor.separatorColor
+        let annotationPicker = SwatchPicker(
+            selectedColor: annotationOverlay.currentColor,
+            customColorToolTip: "Choose a custom annotation colour"
         )
-        rearrange.toolTip = "Lift parts of the screenshot and drag them to mock up changes"
-        rearrangeBtn = rearrange as? PreviewActionButton
-        bar.addSubview(rearrange)
+        annotationPicker.frame.origin = NSPoint(x: x, y: y)
+        annotationPicker.onColorChanged = { [weak self] color in
+            self?.annotationOverlay.currentColor = color
+        }
+        annotationColorPicker = annotationPicker
+        capsule.addSubview(annotationPicker)
+        x += annotationPicker.frame.width + DesignTokens.Spacing.small
 
-        let copyTextBtn = styledPreviewButton(
+        capsule.addSubview(separatorView(at: x, y: y))
+        x += DesignTokens.Spacing.small
+
+        let textPicker = SwatchPicker(
+            selectedColor: annotationOverlay.currentTextBackgroundColor,
+            customColorToolTip: "Choose a custom text background colour"
+        )
+        textPicker.toolTip = "Text background colour"
+        textPicker.frame.origin = NSPoint(x: x, y: y)
+        textPicker.onColorChanged = { [weak self] color in
+            self?.annotationOverlay.currentTextBackgroundColor = color
+        }
+        textBackgroundColorPicker = textPicker
+        capsule.addSubview(textPicker)
+        x += textPicker.frame.width + DesignTokens.Spacing.small
+
+        capsule.addSubview(separatorView(at: x, y: y))
+        x += DesignTokens.Spacing.small
+
+        let undo = IconButton(
+            symbolName: "arrow.uturn.backward",
+            accessibilityLabel: "Undo",
+            target: self,
+            action: #selector(undoClicked)
+        )
+        undo.toolTip = "Undo (Cmd+Z)"
+        undo.isEnabled = false
+        undo.frame.origin = NSPoint(x: x, y: y)
+        undoBtn = undo
+        capsule.addSubview(undo)
+        x += DesignTokens.Size.iconButton + DesignTokens.Size.toolbarGap
+
+        let redo = IconButton(
+            symbolName: "arrow.uturn.forward",
+            accessibilityLabel: "Redo",
+            target: self,
+            action: #selector(redoClicked)
+        )
+        redo.toolTip = "Redo (Cmd+Shift+Z)"
+        redo.isEnabled = false
+        redo.frame.origin = NSPoint(x: x, y: y)
+        redoBtn = redo
+        capsule.addSubview(redo)
+        x += DesignTokens.Size.iconButton + DesignTokens.Size.capsulePadding
+
+        capsule.frame = NSRect(
+            x: (bar.bounds.width - x) / 2,
+            y: DesignTokens.Spacing.small,
+            width: x,
+            height: DesignTokens.Size.toolbarHeight
+        )
+        bar.addSubview(capsule)
+        refreshAnnotationControls(showHint: false)
+    }
+
+    private func separatorView(at x: CGFloat, y: CGFloat) -> NSView {
+        let separator = NSView(frame: NSRect(
+            x: x,
+            y: y + DesignTokens.Size.toolbarDividerInset,
+            width: DesignTokens.Size.dividerWidth,
+            height: DesignTokens.Size.dividerLength
+        ))
+        separator.wantsLayer = true
+        separator.layer?.backgroundColor = DesignTokens.Colors.hairlineNS.cgColor
+        return separator
+    }
+
+    private func showSettingsPopover(for button: IconButton, tool: AnnotationTool) {
+        settingsPopover?.performClose(nil)
+
+        let controller = NSViewController()
+        let content = NSView(frame: NSRect(
+            origin: .zero,
+            size: NSSize(
+                width: DesignTokens.Size.settingsPopoverWidth,
+                height: DesignTokens.Size.settingsPopoverHeight
+            )
+        ))
+        content.wantsLayer = true
+        content.layer?.backgroundColor = DesignTokens.Colors.surface1NS.cgColor
+        content.appearance = NSAppearance(named: .darkAqua)
+
+        if tool == .blur {
+            setupBlurControls(in: content)
+        } else {
+            setupArrowControls(in: content)
+        }
+
+        controller.view = content
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = true
+        popover.contentSize = content.frame.size
+        popover.contentViewController = controller
+        settingsPopover = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .maxY)
+        refreshAnnotationControls(showHint: false)
+    }
+
+    private func setupBlurControls(in content: NSView) {
+        let label = settingsLabel("Blur")
+        label.frame = NSRect(
+            x: DesignTokens.Spacing.medium,
+            y: DesignTokens.Size.settingsLabelY,
+            width: DesignTokens.Size.settingsLabelWidth,
+            height: DesignTokens.Size.settingsLabelHeight
+        )
+        content.addSubview(label)
+
+        let slider = NSSlider(
+            value: Double(annotationOverlay.currentBlurRadius),
+            minValue: DesignTokens.Behavior.blurMinimum,
+            maxValue: DesignTokens.Behavior.blurMaximum,
+            target: self,
+            action: #selector(blurRadiusChanged(_:))
+        )
+        slider.frame = NSRect(
+            x: DesignTokens.Size.settingsSliderX,
+            y: DesignTokens.Size.settingsControlY,
+            width: DesignTokens.Size.settingsWideSliderWidth,
+            height: DesignTokens.Size.settingsControlHeight
+        )
+        slider.toolTip = "Pixel blur strength"
+        blurSlider = slider
+        content.addSubview(slider)
+
+        let value = settingsValueLabel()
+        value.frame = NSRect(
+            x: DesignTokens.Size.settingsWideValueX,
+            y: DesignTokens.Size.settingsLabelY,
+            width: DesignTokens.Size.settingsValueWidth,
+            height: DesignTokens.Size.settingsLabelHeight
+        )
+        blurValueLabel = value
+        content.addSubview(value)
+    }
+
+    private func setupArrowControls(in content: NSView) {
+        let headLabel = settingsLabel("Head")
+        headLabel.frame = NSRect(
+            x: DesignTokens.Spacing.medium,
+            y: DesignTokens.Size.settingsUpperLabelY,
+            width: DesignTokens.Size.settingsLabelWidth,
+            height: DesignTokens.Size.settingsCompactLabelHeight
+        )
+        content.addSubview(headLabel)
+
+        let headSlider = NSSlider(
+            value: Double(annotationOverlay.currentArrowHeadSize),
+            minValue: DesignTokens.Behavior.arrowHeadMinimum,
+            maxValue: DesignTokens.Behavior.arrowHeadMaximum,
+            target: self,
+            action: #selector(arrowHeadSizeChanged(_:))
+        )
+        headSlider.frame = NSRect(
+            x: DesignTokens.Size.settingsSliderX,
+            y: DesignTokens.Size.settingsUpperControlY,
+            width: DesignTokens.Size.settingsCompactSliderWidth,
+            height: DesignTokens.Size.settingsCompactControlHeight
+        )
+        headSlider.toolTip = "Arrow head size"
+        arrowHeadSlider = headSlider
+        content.addSubview(headSlider)
+
+        let headValue = settingsValueLabel()
+        headValue.frame = NSRect(
+            x: DesignTokens.Size.settingsCompactValueX,
+            y: DesignTokens.Size.settingsUpperLabelY,
+            width: DesignTokens.Size.settingsValueWidth,
+            height: DesignTokens.Size.settingsCompactLabelHeight
+        )
+        arrowHeadValueLabel = headValue
+        content.addSubview(headValue)
+
+        let tailLabel = settingsLabel("Tail")
+        tailLabel.frame = NSRect(
+            x: DesignTokens.Size.settingsSecondColumnX,
+            y: DesignTokens.Size.settingsUpperLabelY,
+            width: DesignTokens.Size.settingsLabelWidth,
+            height: DesignTokens.Size.settingsCompactLabelHeight
+        )
+        content.addSubview(tailLabel)
+
+        let tailSlider = NSSlider(
+            value: Double(annotationOverlay.currentArrowTailWidth),
+            minValue: DesignTokens.Behavior.arrowTailMinimum,
+            maxValue: DesignTokens.Behavior.arrowTailMaximum,
+            target: self,
+            action: #selector(arrowTailWidthChanged(_:))
+        )
+        tailSlider.frame = NSRect(
+            x: DesignTokens.Size.settingsSecondSliderX,
+            y: DesignTokens.Size.settingsUpperControlY,
+            width: DesignTokens.Size.settingsCompactSliderWidth,
+            height: DesignTokens.Size.settingsCompactControlHeight
+        )
+        tailSlider.toolTip = "Arrow tail thickness"
+        arrowTailSlider = tailSlider
+        content.addSubview(tailSlider)
+
+        let tailValue = settingsValueLabel()
+        tailValue.frame = NSRect(
+            x: DesignTokens.Size.settingsSecondValueX,
+            y: DesignTokens.Size.settingsUpperLabelY,
+            width: DesignTokens.Size.settingsValueWidth,
+            height: DesignTokens.Size.settingsCompactLabelHeight
+        )
+        arrowTailValueLabel = tailValue
+        content.addSubview(tailValue)
+    }
+
+    private func settingsLabel(_ title: String) -> NSTextField {
+        let label = NSTextField(labelWithString: title)
+        label.font = DesignTokens.Typography.labelNS
+        label.textColor = DesignTokens.Colors.secondaryLabelNS
+        return label
+    }
+
+    private func settingsValueLabel() -> NSTextField {
+        let label = NSTextField(labelWithString: "")
+        label.font = DesignTokens.Typography.monoNS
+        label.textColor = DesignTokens.Colors.secondaryLabelNS
+        label.alignment = .right
+        return label
+    }
+
+    private func showHintToast(_ text: String) {
+        guard !text.isEmpty, let bar = annotationBar else { return }
+        hintToast?.removeFromSuperview()
+
+        let label = NSTextField(labelWithString: text)
+        label.font = DesignTokens.Typography.labelNS
+        label.textColor = DesignTokens.Colors.secondaryLabelNS
+        label.alignment = .center
+        label.frame = NSRect(
+            origin: .zero,
+            size: NSSize(
+                width: DesignTokens.Size.toastWidth,
+                height: DesignTokens.Size.toastHeight
+            )
+        )
+
+        let toast = HUDCapsule(frame: NSRect(
+            x: (bar.bounds.width - DesignTokens.Size.toastWidth) / 2,
+            y: DesignTokens.Size.toastY,
+            width: DesignTokens.Size.toastWidth,
+            height: DesignTokens.Size.toastHeight
+        ))
+        toast.alphaValue = DesignTokens.Opacity.full
+        toast.addSubview(label)
+        bar.addSubview(toast)
+        hintToast = toast
+
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + DesignTokens.Motion.toastHold
+        ) { [weak self, weak toast] in
+            guard let self, let toast, self.hintToast === toast else { return }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = DesignTokens.Motion.toastFade
+                toast.animator().alphaValue = .zero
+            } completionHandler: { [weak self, weak toast] in
+                Task { @MainActor in
+                    toast?.removeFromSuperview()
+                    if self?.hintToast === toast {
+                        self?.hintToast = nil
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Bottom action bar
+
+    private func setupBottomBar(
+        _ bar: NSView,
+        width: CGFloat,
+        imgW: CGFloat,
+        imgH: CGFloat
+    ) {
+        let topHairline = NSView(frame: NSRect(
+            x: .zero,
+            y: bar.bounds.height - DesignTokens.Size.hairline,
+            width: bar.bounds.width,
+            height: DesignTokens.Size.hairline
+        ))
+        topHairline.wantsLayer = true
+        topHairline.layer?.backgroundColor = DesignTokens.Colors.hairlineNS.cgColor
+        bar.addSubview(topHairline)
+
+        let actionY = (bar.bounds.height - DesignTokens.Size.iconButton) / 2
+        let gap = DesignTokens.Spacing.small
+        var actionX = width - DesignTokens.Spacing.xLarge
+
+        let saveCopyX = actionX - DesignTokens.Size.primaryActionWidth
+        let saveCopy = styledPreviewButton(
+            title: "Save & Copy",
+            frame: NSRect(
+                x: saveCopyX,
+                y: actionY,
+                width: DesignTokens.Size.primaryActionWidth,
+                height: DesignTokens.Size.iconButton
+            ),
+            backgroundColor: DesignTokens.Colors.accentNS,
+            highlightedColor: DesignTokens.Colors.accentPressedNS,
+            textColor: .white,
+            action: #selector(saveAndCopyImageClicked)
+        )
+        saveCopy.keyEquivalent = "\r"
+        bar.addSubview(saveCopy)
+        actionX = saveCopyX - gap
+
+        let saveX = actionX - DesignTokens.Size.minimumActionWidth
+        let save = styledPreviewButton(
+            title: "Save",
+            frame: NSRect(
+                x: saveX,
+                y: actionY,
+                width: DesignTokens.Size.minimumActionWidth,
+                height: DesignTokens.Size.iconButton
+            ),
+            backgroundColor: DesignTokens.Colors.clearNS,
+            highlightedColor: DesignTokens.Colors.surface2NS,
+            textColor: DesignTokens.Colors.labelNS,
+            action: #selector(saveClicked),
+            borderColor: DesignTokens.Colors.hairlineNS
+        )
+        bar.addSubview(save)
+        actionX = saveX - gap
+
+        let cancelX = actionX - DesignTokens.Size.minimumActionWidth
+        let cancel = styledPreviewButton(
+            title: "Cancel",
+            frame: NSRect(
+                x: cancelX,
+                y: actionY,
+                width: DesignTokens.Size.minimumActionWidth,
+                height: DesignTokens.Size.iconButton
+            ),
+            backgroundColor: DesignTokens.Colors.clearNS,
+            highlightedColor: DesignTokens.Colors.surface2NS,
+            textColor: DesignTokens.Colors.secondaryLabelNS,
+            action: #selector(cancelClicked)
+        )
+        bar.addSubview(cancel)
+        actionX = cancelX - gap
+
+        let copyTextX = actionX - DesignTokens.Size.previewUtilityWidth
+        let copyText = styledPreviewButton(
             title: "Copy Text",
-            frame: NSRect(x: bar.frame.width - copyTextW - 12, y: 6, width: copyTextW, height: 28),
-            backgroundColor: NSColor.systemGreen.withAlphaComponent(0.18),
-            highlightedColor: NSColor.systemGreen.withAlphaComponent(0.28),
-            textColor: .labelColor,
+            frame: NSRect(
+                x: copyTextX,
+                y: actionY,
+                width: DesignTokens.Size.previewUtilityWidth,
+                height: DesignTokens.Size.iconButton
+            ),
+            backgroundColor: DesignTokens.Colors.surface2NS,
+            highlightedColor: DesignTokens.Colors.surface2HoverNS,
+            textColor: DesignTokens.Colors.labelNS,
             action: #selector(copyTextClicked)
         )
-        copyTextBtn.toolTip = "Copy recognized text from this capture"
-        self.copyTextBtn = copyTextBtn
-        bar.addSubview(copyTextBtn)
+        copyText.toolTip = "Copy recognized text from this capture"
+        copyTextBtn = copyText
+        bar.addSubview(copyText)
+        actionX = copyTextX - gap
 
-        refreshAnnotationControls()
-    }
+        let rearrangeX = actionX - DesignTokens.Size.previewUtilityWidth
+        let rearrange = styledPreviewButton(
+            title: "Rearrange",
+            frame: NSRect(
+                x: rearrangeX,
+                y: actionY,
+                width: DesignTokens.Size.previewUtilityWidth,
+                height: DesignTokens.Size.iconButton
+            ),
+            backgroundColor: DesignTokens.Colors.surface2NS,
+            highlightedColor: DesignTokens.Colors.surface2HoverNS,
+            textColor: DesignTokens.Colors.labelNS,
+            action: #selector(toggleRearrange)
+        )
+        rearrange.toolTip = "Lift parts of the screenshot and drag them to mock up changes"
+        rearrangeBtn = rearrange
+        bar.addSubview(rearrange)
 
-    private func setupContextualAnnotationControls(in container: NSView) {
-        let hint = NSTextField(labelWithString: "")
-        hint.font = .systemFont(ofSize: 11, weight: .medium)
-        hint.textColor = .tertiaryLabelColor
-        hint.alignment = .center
-        hint.frame = NSRect(x: 0, y: 12, width: 178, height: 16)
-        annotationSettingsHint = hint
-        container.addSubview(hint)
+        let metadata = NSTextField(
+            labelWithString: "\(Int(imgW)) × \(Int(imgH)) px · PNG"
+        )
+        metadata.font = DesignTokens.Typography.monoNS
+        metadata.textColor = DesignTokens.Colors.secondaryLabelNS
+        metadata.frame = NSRect(
+            x: DesignTokens.Spacing.xLarge,
+            y: actionY + DesignTokens.Size.metadataBaselineInset,
+            width: DesignTokens.Size.metadataWidth,
+            height: DesignTokens.Size.iconButton
+        )
+        bar.addSubview(metadata)
 
-        let blurTitle = compactSettingsLabel("Blur", frame: NSRect(x: 0, y: 12, width: 30, height: 14))
-        let blurSlider = NSSlider(value: 18, minValue: 2, maxValue: 60, target: self, action: #selector(blurRadiusChanged(_:)))
-        blurSlider.frame = NSRect(x: 32, y: 8, width: 96, height: 24)
-        blurSlider.toolTip = "Pixel blur strength"
-        let blurValue = compactValueLabel(frame: NSRect(x: 132, y: 12, width: 46, height: 14))
-        self.blurSlider = blurSlider
-        blurValueLabel = blurValue
-        blurControls = [blurTitle, blurSlider, blurValue]
-
-        let headTitle = compactSettingsLabel("Head", frame: NSRect(x: 0, y: 21, width: 32, height: 13))
-        let headSlider = NSSlider(value: 14, minValue: 6, maxValue: 48, target: self, action: #selector(arrowHeadSizeChanged(_:)))
-        headSlider.frame = NSRect(x: 34, y: 17, width: 94, height: 17)
-        headSlider.toolTip = "Arrow head size"
-        let headValue = compactValueLabel(frame: NSRect(x: 132, y: 20, width: 46, height: 13))
-        arrowHeadSlider = headSlider
-        arrowHeadValueLabel = headValue
-
-        let tailTitle = compactSettingsLabel("Tail", frame: NSRect(x: 0, y: 5, width: 32, height: 13))
-        let tailSlider = NSSlider(value: 2.5, minValue: 1, maxValue: 12, target: self, action: #selector(arrowTailWidthChanged(_:)))
-        tailSlider.frame = NSRect(x: 34, y: 1, width: 94, height: 17)
-        tailSlider.toolTip = "Arrow tail thickness"
-        let tailValue = compactValueLabel(frame: NSRect(x: 132, y: 4, width: 46, height: 13))
-        arrowTailSlider = tailSlider
-        arrowTailValueLabel = tailValue
-        arrowControls = [headTitle, headSlider, headValue, tailTitle, tailSlider, tailValue]
-
-        for control in blurControls + arrowControls {
-            container.addSubview(control)
-        }
-    }
-
-    private func compactSettingsLabel(_ title: String, frame: NSRect) -> NSTextField {
-        let label = NSTextField(labelWithString: title)
-        label.font = .systemFont(ofSize: 10, weight: .medium)
-        label.textColor = .secondaryLabelColor
-        label.frame = frame
-        return label
-    }
-
-    private func compactValueLabel(frame: NSRect) -> NSTextField {
-        let label = NSTextField(labelWithString: "")
-        label.font = .monospacedDigitSystemFont(ofSize: 10, weight: .medium)
-        label.textColor = .secondaryLabelColor
-        label.alignment = .right
-        label.frame = frame
-        return label
-    }
-
-    private func separatorView(at x: CGFloat, height: CGFloat, y: CGFloat) -> NSView {
-        let sep = NSView(frame: NSRect(x: x, y: y, width: 1, height: height))
-        sep.wantsLayer = true
-        sep.layer?.backgroundColor = NSColor.separatorColor.cgColor
-        return sep
-    }
-
-    // MARK: - Bottom toolbar
-
-    private func setupBottomBar(_ bar: NSView, width: CGFloat, imgW: CGFloat, imgH: CGFloat) {
-        // Right-align buttons, size label and rename field take the left side.
-        let saveCopyW: CGFloat = 180
-        let saveW: CGFloat = 70
-        let cancelW: CGFloat = 80
-        let pad: CGFloat = 10
-        let gap: CGFloat = 8
-
-        let saveCopyX = width - pad - saveCopyW
-        let saveX = saveCopyX - gap - saveW
-        let cancelX = saveX - gap - cancelW
-
-        let sizeLabel = NSTextField(labelWithString: "\(Int(imgW)) × \(Int(imgH)) px")
-        sizeLabel.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
-        sizeLabel.textColor = .secondaryLabelColor
-        sizeLabel.frame = NSRect(x: 12, y: 14, width: 96, height: 20)
-        bar.addSubview(sizeLabel)
-
-        let nameFieldX: CGFloat = 116
-        let nameFieldW = max(cancelX - nameFieldX - gap, 120)
-        let nameField = NSTextField(frame: NSRect(x: nameFieldX, y: 10, width: nameFieldW, height: 30))
-        nameField.font = .systemFont(ofSize: 13, weight: .medium)
+        let nameFieldX = DesignTokens.Spacing.xLarge
+            + DesignTokens.Size.metadataWidth
+            + DesignTokens.Spacing.small
+        let nameFieldW = max(
+            rearrangeX - gap - nameFieldX,
+            DesignTokens.Size.filenameMinimumWidth
+        )
+        let nameField = NSTextField(frame: NSRect(
+            x: nameFieldX,
+            y: actionY,
+            width: nameFieldW,
+            height: DesignTokens.Size.filenameHeight
+        ))
+        nameField.font = DesignTokens.Typography.bodyNS
+        nameField.textColor = DesignTokens.Colors.labelNS
         nameField.placeholderString = "Name this capture"
         nameField.bezelStyle = .roundedBezel
         nameField.lineBreakMode = .byTruncatingMiddle
         nameField.toolTip = "Rename capture before saving"
         filenameField = nameField
         bar.addSubview(nameField)
-
-        let cancelBtn = styledPreviewButton(
-            title: "Cancel",
-            frame: NSRect(x: cancelX, y: 10, width: cancelW, height: 30),
-            backgroundColor: NSColor.systemRed.withAlphaComponent(0.14),
-            highlightedColor: NSColor.systemRed.withAlphaComponent(0.24),
-            textColor: .labelColor,
-            action: #selector(cancelClicked)
-        )
-        bar.addSubview(cancelBtn)
-
-        let saveBtn = NSButton(title: "Save", target: self, action: #selector(saveClicked))
-        saveBtn.bezelStyle = .rounded
-        saveBtn.controlSize = .large
-        saveBtn.frame = NSRect(x: saveX, y: 10, width: saveW, height: 30)
-        bar.addSubview(saveBtn)
-
-        let saveCopyBtn = styledPreviewButton(
-            title: "Save & Copy Image",
-            frame: NSRect(x: saveCopyX, y: 10, width: saveCopyW, height: 30),
-            backgroundColor: NSColor.systemBlue.withAlphaComponent(0.16),
-            highlightedColor: NSColor.systemBlue.withAlphaComponent(0.26),
-            textColor: .labelColor,
-            action: #selector(saveAndCopyImageClicked),
-            borderColor: NSColor.systemBlue.withAlphaComponent(0.45)
-        )
-        saveCopyBtn.keyEquivalent = "\r"
-        bar.addSubview(saveCopyBtn)
     }
 
     private func styledPreviewButton(
@@ -430,38 +679,41 @@ final class CapturePreviewWindow: NSWindow {
         textColor: NSColor,
         action: Selector,
         borderColor: NSColor? = nil
-    ) -> NSButton {
+    ) -> PreviewActionButton {
         let button = PreviewActionButton(title: title, target: self, action: action)
         button.frame = frame
         button.isBordered = false
         button.wantsLayer = true
-        button.layer?.cornerRadius = 8
+        button.layer?.cornerRadius = DesignTokens.Radius.card
         button.normalBackgroundColor = backgroundColor
         button.highlightedBackgroundColor = highlightedColor
         button.layer?.backgroundColor = backgroundColor.cgColor
         if let borderColor {
             button.layer?.borderColor = borderColor.cgColor
-            button.layer?.borderWidth = 1
+            button.layer?.borderWidth = DesignTokens.Size.hairline
         }
-        button.controlSize = .large
         setPreviewButtonTitle(button, title, textColor: textColor)
         return button
     }
 
-    private func setPreviewButtonTitle(_ button: NSButton, _ title: String, textColor: NSColor = .labelColor) {
-        button.title = title
+    private func setPreviewButtonTitle(
+        _ button: NSButton,
+        _ title: String,
+        textColor: NSColor
+    ) {
         let attributedTitle = NSAttributedString(
             string: title,
             attributes: [
                 .foregroundColor: textColor,
-                .font: NSFont.systemFont(ofSize: 13, weight: .medium)
+                .font: DesignTokens.Typography.bodyNS
             ]
         )
+        button.title = title
         button.attributedTitle = attributedTitle
         button.attributedAlternateTitle = attributedTitle
     }
 
-    // MARK: - Window
+    // MARK: - Window and keys
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -476,11 +728,10 @@ final class CapturePreviewWindow: NSWindow {
             super.keyDown(with: event)
             return
         }
-
-        // The active layer gets first crack at key events (text editing / sprite
-        // selection-delete).
         if rearrangeActive {
-            if spriteLayer.handleKeyDown(event) { return }
+            if spriteLayer.handleKeyDown(event) {
+                return
+            }
         } else if annotationOverlay.handleKeyDown(event) {
             return
         }
@@ -490,12 +741,12 @@ final class CapturePreviewWindow: NSWindow {
             redoClicked()
             return
         }
-        if event.modifierFlags.contains(.command) && event.charactersIgnoringModifiers == "z" {
+        if event.modifierFlags.contains(.command),
+           event.charactersIgnoringModifiers == "z" {
             undoClicked()
             return
         }
-        // Escape closes the window (when not editing text)
-        if event.keyCode == 53 {
+        if event.keyCode == DesignTokens.Behavior.escapeKeyCode {
             cancelClicked()
             return
         }
@@ -509,39 +760,38 @@ final class CapturePreviewWindow: NSWindow {
 
     // MARK: - Actions
 
-    @objc private func toolChanged(_ sender: NSSegmentedControl) {
+    @objc private func toolChanged(_ sender: IconButton) {
         annotationOverlay.commitTextIfNeeded()
         annotationOverlay.deselectAnnotation()
-        let tools: [AnnotationTool] = [.pen, .box, .arrow, .text, .blur, .numberBadge, .badge]
-        annotationOverlay.currentTool = tools[sender.selectedSegment]
+        let tool = tools[sender.tag]
+        annotationOverlay.currentTool = tool
         refreshAnnotationControls()
+
+        if tool == .arrow || tool == .blur {
+            showSettingsPopover(for: sender, tool: tool)
+        }
     }
 
     @objc private func blurRadiusChanged(_ sender: NSSlider) {
         let radius = CGFloat(sender.doubleValue.rounded())
         annotationOverlay.currentBlurRadius = radius
-        blurValueLabel.stringValue = "\(Int(radius)) px"
+        blurValueLabel?.stringValue = "\(Int(radius)) px"
     }
 
     @objc private func arrowHeadSizeChanged(_ sender: NSSlider) {
         let size = CGFloat(sender.doubleValue.rounded())
         annotationOverlay.currentArrowHeadSize = size
-        arrowHeadValueLabel.stringValue = "\(Int(size)) px"
+        arrowHeadValueLabel?.stringValue = "\(Int(size)) px"
     }
 
     @objc private func arrowTailWidthChanged(_ sender: NSSlider) {
-        let width = CGFloat((sender.doubleValue * 2).rounded() / 2)
+        let width = CGFloat(
+            (sender.doubleValue * DesignTokens.Behavior.arrowTailStepDenominator)
+                .rounded()
+                / DesignTokens.Behavior.arrowTailStepDenominator
+        )
         annotationOverlay.currentArrowTailWidth = width
-        arrowTailValueLabel.stringValue = String(format: "%.1f px", width)
-    }
-
-    @objc private func colorChanged(_ sender: NSButton) {
-        annotationOverlay.currentColor = presetColors[sender.tag]
-        updateSelectedColorButton()
-    }
-
-    @objc private func textBackgroundColorChanged(_ sender: NSColorWell) {
-        annotationOverlay.currentTextBackgroundColor = sender.color
+        arrowTailValueLabel?.stringValue = String(format: "%.1f px", width)
     }
 
     @objc private func toggleRearrange() {
@@ -550,74 +800,94 @@ final class CapturePreviewWindow: NSWindow {
         spriteLayer.isActive = rearrangeActive
         annotationOverlay.interactionEnabled = !rearrangeActive
 
-        let activeColor = NSColor.controlAccentColor
-        rearrangeBtn.normalBackgroundColor = rearrangeActive ? activeColor : .controlBackgroundColor
+        rearrangeBtn.normalBackgroundColor = rearrangeActive
+            ? DesignTokens.Colors.accentNS
+            : DesignTokens.Colors.surface2NS
         rearrangeBtn.highlightedBackgroundColor = rearrangeActive
-            ? activeColor.withAlphaComponent(0.85) : .selectedControlColor
-        setPreviewButtonTitle(rearrangeBtn, "Rearrange", textColor: rearrangeActive ? .white : .labelColor)
+            ? DesignTokens.Colors.accentPressedNS
+            : DesignTokens.Colors.surface2HoverNS
+        setPreviewButtonTitle(
+            rearrangeBtn,
+            "Rearrange",
+            textColor: rearrangeActive ? .white : DesignTokens.Colors.labelNS
+        )
 
         makeFirstResponder(rearrangeActive ? spriteLayer : annotationOverlay)
         updateUndoRedoButtons()
+        showHintToast(
+            rearrangeActive
+                ? "Select a region to lift and move"
+                : "Annotation tools restored"
+        )
     }
 
     @objc private func undoClicked() {
-        if rearrangeActive { spriteLayer.undo() } else { annotationOverlay.undo() }
+        if rearrangeActive {
+            spriteLayer.undo()
+        } else {
+            annotationOverlay.undo()
+        }
     }
 
     @objc private func redoClicked() {
-        if rearrangeActive { spriteLayer.redo() } else { annotationOverlay.redo() }
+        if rearrangeActive {
+            spriteLayer.redo()
+        } else {
+            annotationOverlay.redo()
+        }
     }
 
     private func updateUndoRedoButtons() {
-        undoBtn.isEnabled = rearrangeActive ? spriteLayer.canUndo : annotationOverlay.canUndo
-        redoBtn.isEnabled = rearrangeActive ? spriteLayer.canRedo : annotationOverlay.canRedo
+        undoBtn.isEnabled = rearrangeActive
+            ? spriteLayer.canUndo
+            : annotationOverlay.canUndo
+        redoBtn.isEnabled = rearrangeActive
+            ? spriteLayer.canRedo
+            : annotationOverlay.canRedo
     }
 
-    private func refreshAnnotationControls() {
-        guard annotationSettingsContainer != nil else { return }
-        let effectiveTool = annotationOverlay.selectedAnnotationTool ?? annotationOverlay.currentTool
-        let showsBlur = effectiveTool == .blur
-        let showsArrow = effectiveTool == .arrow
+    private func refreshAnnotationControls(showHint: Bool = true) {
+        guard annotationOverlay != nil else { return }
+        let effectiveTool = annotationOverlay.selectedAnnotationTool
+            ?? annotationOverlay.currentTool
 
-        blurControls.forEach { $0.isHidden = !showsBlur }
-        arrowControls.forEach { $0.isHidden = !showsArrow }
-        annotationSettingsHint.isHidden = showsBlur || showsArrow
+        for (index, button) in toolButtons.enumerated() {
+            button.isSelectedState = tools[index] == effectiveTool
+        }
+        annotationColorPicker?.selectedColor = annotationOverlay.currentColor
+        textBackgroundColorPicker?.selectedColor =
+            annotationOverlay.currentTextBackgroundColor
+
+        blurSlider?.doubleValue = Double(annotationOverlay.currentBlurRadius)
+        blurValueLabel?.stringValue =
+            "\(Int(annotationOverlay.currentBlurRadius.rounded())) px"
+        arrowHeadSlider?.doubleValue = Double(annotationOverlay.currentArrowHeadSize)
+        arrowHeadValueLabel?.stringValue =
+            "\(Int(annotationOverlay.currentArrowHeadSize.rounded())) px"
+        arrowTailSlider?.doubleValue = Double(annotationOverlay.currentArrowTailWidth)
+        arrowTailValueLabel?.stringValue = String(
+            format: "%.1f px",
+            annotationOverlay.currentArrowTailWidth
+        )
+
+        guard showHint else { return }
         switch effectiveTool {
         case .text:
-            annotationSettingsHint.stringValue = "Scroll text to resize"
+            showHintToast("Scroll text to resize")
         case .badge:
-            annotationSettingsHint.stringValue = "Click to place badge"
+            showHintToast("Click to place NOPE! badge")
         case .numberBadge:
-            annotationSettingsHint.stringValue = "Click to drop 1, 2, 3…"
+            showHintToast("Click to drop 1, 2, 3…")
         case .pen, .box:
-            annotationSettingsHint.stringValue = "Select item to edit colour"
-        case .arrow, .blur:
-            annotationSettingsHint.stringValue = ""
-        }
-        annotationSettingsContainer.toolTip = showsArrow
-            ? "Select an arrow, then adjust its head size and tail thickness"
-            : nil
-
-        blurSlider.doubleValue = Double(annotationOverlay.currentBlurRadius)
-        blurValueLabel.stringValue = "\(Int(annotationOverlay.currentBlurRadius.rounded())) px"
-        arrowHeadSlider.doubleValue = Double(annotationOverlay.currentArrowHeadSize)
-        arrowHeadValueLabel.stringValue = "\(Int(annotationOverlay.currentArrowHeadSize.rounded())) px"
-        arrowTailSlider.doubleValue = Double(annotationOverlay.currentArrowTailWidth)
-        arrowTailValueLabel.stringValue = String(format: "%.1f px", annotationOverlay.currentArrowTailWidth)
-        updateSelectedColorButton()
-    }
-
-    private func updateSelectedColorButton() {
-        guard annotationOverlay != nil else { return }
-        for (index, button) in colorButtons.enumerated() {
-            let isSelected = presetColors[index].isEqual(annotationOverlay.currentColor)
-            button.layer?.borderColor = (isSelected ? NSColor.controlAccentColor : NSColor.gray.withAlphaComponent(0.5)).cgColor
-            button.layer?.borderWidth = isSelected ? 2.5 : 1
+            showHintToast("Select item to edit colour")
+        case .arrow:
+            showHintToast("Arrow settings opened")
+        case .blur:
+            showHintToast("Blur strength opened")
         }
     }
 
     @objc private func copyTextClicked() {
-        // Toggle: clicking again while open closes the popover.
         if let existing = ocrPopover, existing.isShown {
             existing.performClose(nil)
             return
@@ -627,11 +897,14 @@ final class CapturePreviewWindow: NSWindow {
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
-
         let controller = OCRResultViewController(
             presenter: presenter,
-            onCopy: { [weak self] in self?.ocrPopover?.performClose(nil) },
-            onDismiss: { [weak self] in self?.ocrPopover?.performClose(nil) }
+            onCopy: { [weak self] in
+                self?.ocrPopover?.performClose(nil)
+            },
+            onDismiss: { [weak self] in
+                self?.ocrPopover?.performClose(nil)
+            }
         )
         popover.contentViewController = controller
 
@@ -642,14 +915,16 @@ final class CapturePreviewWindow: NSWindow {
         }
         popover.delegate = delegate
         ocrPopoverDelegate = delegate
-
         ocrPopover = popover
-        popover.show(relativeTo: copyTextBtn.bounds, of: copyTextBtn, preferredEdge: .maxY)
+        popover.show(
+            relativeTo: copyTextBtn.bounds,
+            of: copyTextBtn,
+            preferredEdge: .maxY
+        )
     }
 
     private func finalImage() -> NSImage {
         annotationOverlay.commitTextIfNeeded()
-        // Bake the moved sprites into the image first, then draw annotations on top.
         let plate = spriteLayer.compositeOnto(image: capturedImage)
         return annotationOverlay.compositeOnto(image: plate)
     }
@@ -678,8 +953,8 @@ final class CapturePreviewWindow: NSWindow {
     }
 
     private static let timestampFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyyMMdd-HHmmss"
-        return f
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        return formatter
     }()
 }
