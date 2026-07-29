@@ -17,6 +17,7 @@ enum DesignTokens {
             blue: 30.0 / 255.0,
             alpha: 1
         )
+        static let capsuleFillNS = surface1NS.withAlphaComponent(0.92)
         static let surface2NS = NSColor.white.withAlphaComponent(0.08)
         static let surface2HoverNS = NSColor.white.withAlphaComponent(0.12)
         static let hairlineNS = NSColor.white.withAlphaComponent(0.12)

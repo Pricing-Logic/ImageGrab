@@ -201,6 +201,33 @@ final class CapturePreviewWindow: NSWindow {
         contentView = container
         initialFirstResponder = overlay
         filenameField.stringValue = initialBaseName ?? defaultCaptureBaseName()
+        writeDebugHierarchyDumpIfRequested()
+    }
+
+    private func writeDebugHierarchyDumpIfRequested() {
+        guard ProcessInfo.processInfo.environment["IMAGEGRAB_DEBUG_DUMP"] == "1",
+              let contentView else { return }
+
+        var lines: [String] = []
+        func append(_ view: NSView, depth: Int) {
+            let indent = String(repeating: "  ", count: depth)
+            lines.append(
+                "\(indent)\(String(describing: type(of: view))) " +
+                "frame=\(view.frame) " +
+                "isHidden=\(view.isHidden) " +
+                "alphaValue=\(view.alphaValue) " +
+                "wantsLayer=\(view.wantsLayer) " +
+                "hasLayerBackground=\(view.layer?.backgroundColor != nil)"
+            )
+            view.subviews.forEach { append($0, depth: depth + 1) }
+        }
+
+        append(contentView, depth: 0)
+        try? lines.joined(separator: "\n").write(
+            toFile: "/tmp/imagegrab-dump.txt",
+            atomically: true,
+            encoding: .utf8
+        )
     }
 
     // MARK: - Annotation toolbar

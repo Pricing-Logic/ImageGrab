@@ -94,15 +94,13 @@ final class IconButton: NSButton {
     }
 }
 
-/// Dark material capsule used for the annotation toolbar and transient hints.
-final class HUDCapsule: NSVisualEffectView {
+/// Deterministic dark capsule used for the annotation toolbar and transient hints.
+final class HUDCapsule: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
-        material = .hudWindow
-        blendingMode = .withinWindow
-        state = .active
         appearance = NSAppearance(named: .darkAqua)
         wantsLayer = true
+        layer?.backgroundColor = DesignTokens.Colors.capsuleFillNS.cgColor
         layer?.cornerRadius = DesignTokens.Radius.pill
         layer?.borderColor = DesignTokens.Colors.hairlineNS.cgColor
         layer?.borderWidth = DesignTokens.Size.hairline
