@@ -96,7 +96,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         viewModel = vm
 
         let p = NSPopover()
-        p.contentSize = NSSize(width: 300, height: 400)
+        p.contentSize = NSSize(
+            width: DesignTokens.Size.popoverWidth,
+            height: DesignTokens.Size.popoverHeight
+        )
         p.behavior = .transient
         p.delegate = self
         p.contentViewController = NSHostingController(

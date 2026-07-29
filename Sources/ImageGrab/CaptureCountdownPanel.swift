@@ -52,13 +52,10 @@ final class CaptureCountdownPanel: NSPanel {
         hidesOnDeactivate = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let container = NSView(frame: NSRect(origin: .zero, size: Self.panelSize))
-        container.wantsLayer = true
-        container.layer?.cornerRadius = 24
+        let container = HUDCapsule(
+            frame: NSRect(origin: .zero, size: Self.panelSize)
+        )
         container.layer?.masksToBounds = true
-        container.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
-        container.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
-        container.layer?.borderWidth = 1
 
         label.font = .systemFont(ofSize: 96, weight: .semibold)
         label.alignment = .center

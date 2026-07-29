@@ -1,79 +1,77 @@
 import AppKit
 import SwiftUI
 
-/// Contents of the drop-down capture strip: a horizontally scrolling row of
-/// large, draggable thumbnails with a copy-path action on each. Reuses the
-/// shared `PopoverViewModel` so it stays in sync with the menu-bar popover.
+/// Dark glass shelf for recent captures. The cards are the same component used
+/// by the menu-bar library, so hover and drag behaviour stay visually aligned.
 struct CaptureStripView: View {
     @ObservedObject var viewModel: PopoverViewModel
     var onClose: () -> Void
-    /// Reports when a tile enters/leaves inline rename, so the window can suppress
-    /// pointer auto-hide while the user is typing a new name.
     var onEditingChanged: (Bool) -> Void = { _ in }
 
-    private let cornerRadius: CGFloat = 14
-
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider().opacity(0.4)
-            content
+        ZStack(alignment: .topTrailing) {
+            HStack(spacing: DesignTokens.Spacing.medium) {
+                Label(
+                    "Drag a capture out, or copy its path",
+                    systemImage: "camera.viewfinder"
+                )
+                .font(DesignTokens.Typography.label)
+                .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+                .frame(
+                    width: DesignTokens.Size.stripHintWidth,
+                    alignment: .leading
+                )
+
+                if viewModel.entries.isEmpty {
+                    Text("No captures yet")
+                        .font(DesignTokens.Typography.label)
+                        .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: DesignTokens.Spacing.medium) {
+                            ForEach(viewModel.entries, id: \.id) { entry in
+                                CaptureStripTile(
+                                    viewModel: viewModel,
+                                    entry: entry,
+                                    onEditingChanged: onEditingChanged
+                                )
+                            }
+                        }
+                        .padding(.trailing, DesignTokens.Spacing.xxLarge)
+                    }
+                }
+            }
+            .padding(DesignTokens.Spacing.large)
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(DesignTokens.Typography.labelMedium)
+                    .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+                    .frame(
+                        width: DesignTokens.Size.iconButton,
+                        height: DesignTokens.Size.iconButton
+                    )
+                    .background(DesignTokens.Colors.surface2)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(DesignTokens.Spacing.small)
+            .help("Close (Esc)")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.ultraThinMaterial)
-        .clipShape(BottomRoundedRectangle(radius: cornerRadius))
+        .background(DesignTokens.Colors.surface0)
+        .clipShape(BottomRoundedRectangle(radius: DesignTokens.Radius.panel))
         .overlay(
-            BottomRoundedRectangle(radius: cornerRadius)
-                .stroke(Color.black.opacity(0.18), lineWidth: 1)
+            BottomRoundedRectangle(radius: DesignTokens.Radius.panel)
+                .stroke(
+                    DesignTokens.Colors.hairline,
+                    lineWidth: DesignTokens.Size.hairline
+                )
         )
-    }
-
-    private var header: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "camera.viewfinder")
-                .font(.system(size: 12, weight: .semibold))
-            Text("ImageGrab")
-                .font(.system(size: 12, weight: .semibold))
-            Text("drag a capture out, or copy its path")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .padding(4)
-            }
-            .buttonStyle(.plain)
-            .help("Close (Esc)")
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if viewModel.entries.isEmpty {
-            VStack {
-                Spacer()
-                Text("No captures yet — grab one with ⌃⌥G")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .frame(maxWidth: .infinity)
-        } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(viewModel.entries, id: \.id) { entry in
-                        CaptureStripTile(viewModel: viewModel, entry: entry, onEditingChanged: onEditingChanged)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-            }
-        }
+        .environment(\.colorScheme, .dark)
+        .tint(DesignTokens.Colors.accent)
     }
 }
 
@@ -84,106 +82,72 @@ private struct CaptureStripTile: View {
 
     @State private var thumbnail: NSImage?
     @State private var copied = false
-    @State private var hovered = false
+    @State private var isDragging = false
     @State private var isEditingName = false
     @State private var draftName = ""
-    @State private var renameHovered = false
     @FocusState private var nameFieldFocused: Bool
 
-    private let tileWidth: CGFloat = 172
-    private let imageHeight: CGFloat = 118
-
-    private var name: String { (entry.filename as NSString).deletingPathExtension }
-
     var body: some View {
-        VStack(spacing: 6) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(.quaternary)
-                if let thumbnail {
-                    Image(nsImage: thumbnail)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .padding(5)
-                } else {
-                    Image(systemName: "photo")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .frame(width: tileWidth, height: imageHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(hovered ? Color.accentColor : Color.white.opacity(0.12),
-                            lineWidth: hovered ? 2 : 1)
+        ZStack(alignment: .bottom) {
+            ThumbCard(
+                image: thumbnail,
+                width: DesignTokens.Size.stripCardWidth,
+                height: DesignTokens.Size.stripCardHeight,
+                radius: DesignTokens.Radius.card,
+                isSelected: false,
+                isLifted: isDragging,
+                copySucceeded: copied,
+                onPreview: { viewModel.showQuickView(for: entry) },
+                onCopy: copyPath,
+                onSelect: nil,
+                onRename: startRename
             )
-            .contentShape(RoundedRectangle(cornerRadius: 8))
-            .onDrag { viewModel.makeDragProvider(for: entry) }
+            .onDrag {
+                isDragging = true
+                DispatchQueue.main.asyncAfter(
+                    deadline: .now() + DesignTokens.Motion.dragLiftHold
+                ) {
+                    isDragging = false
+                }
+                return viewModel.makeDragProvider(for: entry)
+            }
             .help("Drag to insert this capture")
 
-            // Name row with inline rename
-            HStack(spacing: 4) {
-                if isEditingName {
+            if isEditingName {
+                HStack(spacing: DesignTokens.Spacing.xSmall) {
                     TextField("", text: $draftName, onCommit: commitRename)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 10))
+                        .textFieldStyle(.plain)
+                        .font(DesignTokens.Typography.mono)
                         .focused($nameFieldFocused)
                         .onExitCommand(perform: cancelRename)
                     Button(action: cancelRename) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(DesignTokens.Typography.labelMedium)
                     }
                     .buttonStyle(.plain)
-                    .help("Cancel")
-                } else {
-                    Text(name)
-                        .font(.system(size: 10, weight: .medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(.secondary)
-                    Button(action: startRename) {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(renameHovered ? Color.accentColor : Color.secondary)
-                            .frame(width: 20, height: 18)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .fill(renameHovered ? Color.accentColor.opacity(0.14) : Color.clear)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 5))
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { renameHovered = $0 }
-                    .help("Rename capture")
                 }
+                .padding(.horizontal, DesignTokens.Spacing.small)
+                .frame(height: DesignTokens.Size.renameFieldHeight)
+                .background(DesignTokens.Colors.surface1)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail))
+                .padding(DesignTokens.Spacing.xSmall)
             }
-            .frame(width: tileWidth)
-
-            Button(action: copyPath) {
-                Label(copied ? "Copied" : "Copy path", systemImage: copied ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: tileWidth, height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(copied ? Color.green.opacity(0.28) : Color.secondary.opacity(0.16))
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Copy file path to clipboard")
         }
-        .onHover { hovered = $0 }
-        .task(id: entry.id) {
+        .task(id: entry.filename) {
             thumbnail = await viewModel.thumbnailImage(for: entry)
         }
+    }
+
+    private var name: String {
+        (entry.filename as NSString).deletingPathExtension
     }
 
     private func copyPath() {
         viewModel.copyPath(for: entry)
         copied = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + DesignTokens.Motion.copyFeedback
+        ) {
             copied = false
         }
     }
@@ -192,12 +156,16 @@ private struct CaptureStripTile: View {
         draftName = name
         isEditingName = true
         onEditingChanged(true)
-        DispatchQueue.main.async { nameFieldFocused = true }
+        DispatchQueue.main.async {
+            nameFieldFocused = true
+        }
     }
 
     private func commitRename() {
         let proposed = draftName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !proposed.isEmpty, proposed != name, !viewModel.rename(id: entry.id, to: proposed) {
+        if !proposed.isEmpty,
+           proposed != name,
+           !viewModel.rename(id: entry.id, to: proposed) {
             NSSound.beep()
         }
         finishEditing()
@@ -215,8 +183,6 @@ private struct CaptureStripTile: View {
     }
 }
 
-/// A rectangle with only its bottom corners rounded, so the strip reads as a
-/// panel that has dropped flush from the top edge of the screen.
 private struct BottomRoundedRectangle: Shape {
     var radius: CGFloat
 

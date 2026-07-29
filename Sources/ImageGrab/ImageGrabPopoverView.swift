@@ -1,9 +1,17 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ImageGrabPopoverView: View {
+public struct ImageGrabPopoverView: View {
+    public enum Layout: Sendable {
+        case popover
+        case panel
+    }
+
     @ObservedObject var viewModel: PopoverViewModel
+    let layout: Layout
     let onClose: () -> Void
+
     @State private var copiedID: UUID?
     @State private var copiedTextID: UUID?
     @State private var noTextID: UUID?
@@ -11,224 +19,40 @@ struct ImageGrabPopoverView: View {
     @State private var showClearAllConfirm = false
     @State private var selectedIDs: Set<UUID> = []
     @State private var copiedSelection = false
+    @State private var clearAllHovered = false
 
-    var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            HStack {
-                Text("ImageGrab")
-                    .font(.headline)
-                Button {} label: {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Ctrl+Cmd+G: region capture\nOpt+G: legacy region capture\nOpt+Cmd+G: full screen capture")
-                Spacer()
-                Text("\(viewModel.entries.count) captures")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button {
-                    viewModel.togglePopoverPinned()
-                } label: {
-                    Image(systemName: viewModel.isPopoverPinned ? "pin.fill" : "pin")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(viewModel.isPopoverPinned ? Color.accentColor : .secondary)
-                        .frame(width: 22, height: 22)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5)
-                                .fill(viewModel.isPopoverPinned ? Color.accentColor.opacity(0.15) : Color.clear)
-                        )
-                }
-                .buttonStyle(.plain)
-                .contentShape(RoundedRectangle(cornerRadius: 5))
-                .help(viewModel.isPopoverPinned ? "Sticky on: ImageGrab stays open until you close it" : "Keep ImageGrab open while dragging multiple captures")
-                Button {
-                    onClose()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Hide ImageGrab")
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+    public init(
+        viewModel: PopoverViewModel,
+        layout: Layout = .popover,
+        onClose: @escaping () -> Void
+    ) {
+        self.viewModel = viewModel
+        self.layout = layout
+        self.onClose = onClose
+    }
 
-            Divider()
+    public var body: some View {
+        VStack(spacing: .zero) {
+            header
+            hairline
 
             if viewModel.entries.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "camera.viewfinder")
-                        .font(.largeTitle)
-                        .foregroundStyle(.secondary)
-                    Text("No captures yet")
-                        .foregroundStyle(.secondary)
-                    Text("Press Ctrl+Cmd+G for region or Opt+Cmd+G for full screen")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding()
+                emptyState
             } else {
-                ScrollView {
-                    LazyVGrid(columns: [
-                        GridItem(.flexible()),
-                        GridItem(.flexible())
-                    ], spacing: 10) {
-                        ForEach(viewModel.entries) { entry in
-                            captureCell(entry)
-                        }
-                    }
-                    .padding(8)
-                }
+                captureGrid
             }
 
             if !selectedIDs.isEmpty {
-                Divider()
-
-                HStack(spacing: 8) {
-                    Text("\(selectedIDs.count) selected")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Spacer()
-
-                    Button {
-                        selectedIDs.removeAll()
-                        copiedSelection = false
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24, height: 24)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(Color.secondary.opacity(0.12))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Clear selection")
-
-                    Button {
-                        copySelectedCaptures()
-                    } label: {
-                        Label(copiedSelection ? "Copied" : "Copy All", systemImage: copiedSelection ? "checkmark" : "doc.on.clipboard")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 10)
-                            .frame(height: 24)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6)
-                                    .fill(copiedSelection ? Color.green.opacity(0.82) : Color.accentColor.opacity(0.82))
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .help("Copy selected captures so they can be pasted")
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                selectionBar
+                hairline
             }
 
-            Divider()
-
-            // Footer actions stay low-emphasis so capture actions remain primary.
-            HStack(spacing: 6) {
-                Button {
-                    viewModel.openFolder()
-                } label: {
-                    Label("Open Folder", systemImage: "folder")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(Color.secondary.opacity(0.12))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Open captures folder")
-
-                Button {
-                    viewModel.repeatLastRegion()
-                } label: {
-                    Image(systemName: "repeat")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(viewModel.canRepeatLastRegion ? Color.accentColor : .secondary)
-                        .frame(width: 28, height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(viewModel.canRepeatLastRegion ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.12))
-                        )
-                }
-                .buttonStyle(.plain)
-                .disabled(!viewModel.canRepeatLastRegion)
-                .help(viewModel.canRepeatLastRegion ? "Repeat last selected region" : "Select a region once to enable repeat capture")
-
-                Menu {
-                    ForEach(CaptureDelay.allCases) { option in
-                        Button {
-                            viewModel.captureDelay = option
-                        } label: {
-                            if viewModel.captureDelay == option {
-                                Label(option.label, systemImage: "checkmark")
-                            } else {
-                                Text(option.label)
-                            }
-                        }
-                    }
-                } label: {
-                    Label(viewModel.captureDelay.label, systemImage: "timer")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(viewModel.captureDelay == .none ? .secondary : Color.accentColor)
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(viewModel.captureDelay == .none ? Color.secondary.opacity(0.12) : Color.accentColor.opacity(0.16))
-                        )
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Delay before the next capture begins")
-
-                Spacer()
-
-                Button {
-                    showClearAllConfirm = true
-                } label: {
-                    Label("Clear All", systemImage: "trash")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6)
-                                .fill(Color.red.opacity(0.14))
-                        )
-                }
-                .buttonStyle(.plain)
-                .help("Delete all captures")
-                .confirmationDialog(
-                    "Delete all captures?",
-                    isPresented: $showClearAllConfirm,
-                    titleVisibility: .visible
-                ) {
-                    Button("Clear All", role: .destructive) {
-                        viewModel.clearAll()
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text("This action cannot be undone.")
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            footer
         }
-        .frame(width: 300, height: 400)
+        .modifier(LayoutFrame(layout: layout))
+        .background(DesignTokens.Colors.surface1)
+        .environment(\.colorScheme, .dark)
+        .tint(DesignTokens.Colors.accent)
         .onChange(of: viewModel.entries.map(\.id)) { ids in
             selectedIDs.formIntersection(Set(ids))
             if selectedIDs.isEmpty {
@@ -237,11 +61,271 @@ struct ImageGrabPopoverView: View {
         }
     }
 
+    private var header: some View {
+        HStack(spacing: DesignTokens.Spacing.small) {
+            Text("ImageGrab")
+                .font(DesignTokens.Typography.title)
+                .foregroundStyle(DesignTokens.Colors.label)
+
+            Text("\(viewModel.entries.count)")
+                .font(DesignTokens.Typography.mono)
+                .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+                .padding(.horizontal, DesignTokens.Spacing.small)
+                .padding(.vertical, DesignTokens.Spacing.xSmall)
+                .background(DesignTokens.Colors.surface2)
+                .clipShape(Capsule())
+
+            Button {} label: {
+                Image(systemName: "info.circle")
+                    .font(DesignTokens.Typography.labelMedium)
+                    .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+            }
+            .buttonStyle(.plain)
+            .help("Ctrl+Cmd+G: region capture\nOpt+G: legacy region capture\nOpt+Cmd+G: full screen capture")
+
+            Spacer()
+
+            Button {
+                viewModel.togglePopoverPinned()
+            } label: {
+                Image(systemName: viewModel.isPopoverPinned ? "pin.fill" : "pin")
+                    .font(DesignTokens.Typography.labelMedium)
+                    .foregroundStyle(
+                        viewModel.isPopoverPinned
+                            ? DesignTokens.Colors.accent
+                            : DesignTokens.Colors.secondaryLabel
+                    )
+                    .frame(
+                        width: DesignTokens.Size.iconButton,
+                        height: DesignTokens.Size.iconButton
+                    )
+                    .background(
+                        viewModel.isPopoverPinned
+                            ? DesignTokens.Colors.surface2Hover
+                            : DesignTokens.Colors.clear
+                    )
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(
+                viewModel.isPopoverPinned
+                    ? "Sticky on: ImageGrab stays open until you close it"
+                    : "Keep ImageGrab open while dragging multiple captures"
+            )
+
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(DesignTokens.Typography.labelMedium)
+                    .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+                    .frame(
+                        width: DesignTokens.Size.iconButton,
+                        height: DesignTokens.Size.iconButton
+                    )
+            }
+            .buttonStyle(.plain)
+            .help("Hide ImageGrab")
+        }
+        .padding(.horizontal, DesignTokens.Spacing.medium)
+        .frame(height: DesignTokens.Size.popoverHeaderHeight)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: DesignTokens.Spacing.small) {
+            Image(systemName: "camera.viewfinder")
+                .font(DesignTokens.Typography.title)
+                .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+            Text("No captures yet")
+                .font(DesignTokens.Typography.body)
+                .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+            Text("Press Ctrl+Cmd+G for region or Opt+Cmd+G for full screen")
+                .font(DesignTokens.Typography.label)
+                .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(DesignTokens.Spacing.large)
+    }
+
+    private var captureGrid: some View {
+        ScrollView {
+            LazyVGrid(columns: gridColumns, spacing: DesignTokens.Spacing.medium) {
+                ForEach(viewModel.entries) { entry in
+                    captureCell(entry)
+                }
+            }
+            .padding(DesignTokens.Spacing.large)
+        }
+        .scrollIndicators(.automatic)
+    }
+
+    private var selectionBar: some View {
+        HStack(spacing: DesignTokens.Spacing.small) {
+            Text("\(selectedIDs.count) selected")
+                .font(DesignTokens.Typography.label)
+                .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+
+            Spacer()
+
+            Button {
+                selectedIDs.removeAll()
+                copiedSelection = false
+            } label: {
+                Image(systemName: "xmark")
+                    .font(DesignTokens.Typography.labelMedium)
+                    .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+                    .frame(
+                        width: DesignTokens.Size.iconButton,
+                        height: DesignTokens.Size.iconButton
+                    )
+                    .background(DesignTokens.Colors.surface2)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Clear selection")
+
+            Button {
+                copySelectedCaptures()
+            } label: {
+                Label(
+                    copiedSelection ? "Copied" : "Copy All",
+                    systemImage: copiedSelection ? "checkmark" : "doc.on.clipboard"
+                )
+                .font(DesignTokens.Typography.labelMedium)
+                .foregroundStyle(DesignTokens.Colors.label)
+                .padding(.horizontal, DesignTokens.Spacing.medium)
+                .frame(height: DesignTokens.Size.iconButton)
+                .background(DesignTokens.Colors.accent)
+                .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help("Copy selected captures so they can be pasted")
+        }
+        .padding(.horizontal, DesignTokens.Spacing.medium)
+        .padding(.vertical, DesignTokens.Spacing.small)
+    }
+
+    private var footer: some View {
+        HStack(spacing: DesignTokens.Spacing.small) {
+            Button {
+                viewModel.openFolder()
+            } label: {
+                Label("Open Folder", systemImage: "folder")
+                    .font(DesignTokens.Typography.label)
+            }
+            .buttonStyle(.plain)
+            .help("Open captures folder")
+
+            Button {
+                viewModel.repeatLastRegion()
+            } label: {
+                Image(systemName: "repeat")
+                    .font(DesignTokens.Typography.labelMedium)
+                    .foregroundStyle(
+                        viewModel.canRepeatLastRegion
+                            ? DesignTokens.Colors.accent
+                            : DesignTokens.Colors.secondaryLabel
+                    )
+                    .frame(
+                        width: DesignTokens.Size.iconButton,
+                        height: DesignTokens.Size.iconButton
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(!viewModel.canRepeatLastRegion)
+            .help(
+                viewModel.canRepeatLastRegion
+                    ? "Repeat last selected region"
+                    : "Select a region once to enable repeat capture"
+            )
+
+            Menu {
+                ForEach(CaptureDelay.allCases) { option in
+                    Button {
+                        viewModel.captureDelay = option
+                    } label: {
+                        if viewModel.captureDelay == option {
+                            Label(option.label, systemImage: "checkmark")
+                        } else {
+                            Text(option.label)
+                        }
+                    }
+                }
+            } label: {
+                Label(viewModel.captureDelay.label, systemImage: "timer")
+                    .font(DesignTokens.Typography.label)
+                    .foregroundStyle(
+                        viewModel.captureDelay == .none
+                            ? DesignTokens.Colors.secondaryLabel
+                            : DesignTokens.Colors.accent
+                    )
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Delay before the next capture begins")
+
+            Spacer()
+
+            Button {
+                if viewModel.entries.count > DesignTokens.Behavior.clearAllConfirmationThreshold {
+                    showClearAllConfirm = true
+                } else {
+                    viewModel.clearAll()
+                }
+            } label: {
+                Text("Clear All")
+                    .font(DesignTokens.Typography.label)
+                    .foregroundStyle(
+                        clearAllHovered
+                            ? DesignTokens.Colors.destructive
+                            : DesignTokens.Colors.secondaryLabel
+                    )
+            }
+            .buttonStyle(.plain)
+            .onHover { clearAllHovered = $0 }
+            .help("Delete all captures")
+            .confirmationDialog(
+                "Delete all captures?",
+                isPresented: $showClearAllConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Clear All", role: .destructive) {
+                    viewModel.clearAll()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This action cannot be undone.")
+            }
+        }
+        .padding(.horizontal, DesignTokens.Spacing.medium)
+        .frame(height: DesignTokens.Size.popoverFooterHeight)
+    }
+
+    private var hairline: some View {
+        Rectangle()
+            .fill(DesignTokens.Colors.hairline)
+            .frame(height: DesignTokens.Size.hairline)
+    }
+
+    private var gridColumns: [GridItem] {
+        switch layout {
+        case .popover:
+            return [
+                GridItem(.fixed(DesignTokens.Size.popoverGridCardWidth)),
+                GridItem(.fixed(DesignTokens.Size.popoverGridCardWidth))
+            ]
+        case .panel:
+            return [GridItem(.fixed(DesignTokens.Size.panelGridCardWidth))]
+        }
+    }
+
     @ViewBuilder
     private func captureCell(_ entry: CaptureEntry) -> some View {
         CaptureCell(
             entry: entry,
             viewModel: viewModel,
+            cardWidth: layout == .popover
+                ? DesignTokens.Size.popoverGridCardWidth
+                : DesignTokens.Size.panelGridCardWidth,
             isCopied: copiedID == entry.id,
             isTextCopied: copiedTextID == entry.id,
             isNoText: noTextID == entry.id,
@@ -274,7 +358,9 @@ struct ImageGrabPopoverView: View {
         guard viewModel.copyImages(for: selectedEntries) else { return }
 
         copiedSelection = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + DesignTokens.Motion.copyFeedback
+        ) {
             copiedSelection = false
         }
     }
@@ -282,8 +368,12 @@ struct ImageGrabPopoverView: View {
     private func copyPath(for entry: CaptureEntry) {
         viewModel.copyPath(for: entry)
         copiedID = entry.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-            if copiedID == entry.id { copiedID = nil }
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + DesignTokens.Motion.copyFeedback
+        ) {
+            if copiedID == entry.id {
+                copiedID = nil
+            }
         }
     }
 
@@ -298,24 +388,47 @@ struct ImageGrabPopoverView: View {
             recognizingTextID = nil
             if success {
                 copiedTextID = entry.id
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                    if copiedTextID == entry.id { copiedTextID = nil }
+                DispatchQueue.main.asyncAfter(
+                    deadline: .now() + DesignTokens.Motion.ocrFeedback
+                ) {
+                    if copiedTextID == entry.id {
+                        copiedTextID = nil
+                    }
                 }
             } else {
                 noTextID = entry.id
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                    if noTextID == entry.id { noTextID = nil }
+                DispatchQueue.main.asyncAfter(
+                    deadline: .now() + DesignTokens.Motion.ocrFeedback
+                ) {
+                    if noTextID == entry.id {
+                        noTextID = nil
+                    }
                 }
             }
         }
     }
 }
 
-// MARK: - CaptureCell (async thumbnail loading)
+private struct LayoutFrame: ViewModifier {
+    let layout: ImageGrabPopoverView.Layout
+
+    func body(content: Content) -> some View {
+        switch layout {
+        case .popover:
+            content.frame(
+                width: DesignTokens.Size.popoverWidth,
+                height: DesignTokens.Size.popoverHeight
+            )
+        case .panel:
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}
 
 private struct CaptureCell: View {
     let entry: CaptureEntry
     let viewModel: PopoverViewModel
+    let cardWidth: CGFloat
     let isCopied: Bool
     let isTextCopied: Bool
     let isNoText: Bool
@@ -330,225 +443,58 @@ private struct CaptureCell: View {
     let onRename: (String) -> Bool
 
     @State private var thumbnail: NSImage?
+    @State private var imageDimensions: NSSize?
     @State private var showDeleteConfirm = false
-    @State private var isCellHovered = false
-    @State private var hoveredOverlayAction: ThumbnailAction?
-    @State private var isCopyHovered = false
-    @State private var isFullWidthCopyTextHovered = false
     @State private var isEditingName = false
-    @State private var isRenameHovered = false
     @State private var draftName = ""
     @FocusState private var nameFieldFocused: Bool
 
-    fileprivate enum ThumbnailAction: Hashable {
-        case preview, copyText, edit, delete
-    }
-
     var body: some View {
-        VStack(spacing: 5) {
-            ZStack {
-                Group {
-                    if let thumbnail {
-                        Image(nsImage: thumbnail)
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    } else {
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(.quaternary)
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 80)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(thumbnailBorderColor, lineWidth: thumbnailBorderWidth)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 6))
-                .onDrag {
-                    dragProvider()
-                }
+        VStack(spacing: DesignTokens.Spacing.small) {
+            ThumbCard(
+                image: thumbnail,
+                width: cardWidth,
+                height: DesignTokens.Size.gridCardHeight,
+                radius: DesignTokens.Radius.card,
+                isSelected: isSelected,
+                isLifted: false,
+                copySucceeded: isCopied,
+                onPreview: onQuickView,
+                onCopy: onCopy,
+                onSelect: onToggleSelected,
+                onRename: startRename,
+                onCopyText: onCopyText,
+                onEditAnnotations: onEdit,
+                isRecognizingText: isRecognizingText,
+                textCopySucceeded: isTextCopied,
+                textCopyFailed: isNoText
+            )
+            .onDrag { viewModel.makeDragProvider(for: entry) }
+            .help("Drag to insert this capture")
 
-                VStack {
-                    HStack {
-                        Spacer()
-
-                        HStack(spacing: 4) {
-                            thumbnailActionButton(
-                                systemName: "eye",
-                                help: "Preview capture",
-                                isHovered: hoveredOverlayAction == .preview,
-                                action: onQuickView
-                            )
-                            .onHover { setHoveredOverlayAction(.preview, hovering: $0) }
-
-                            thumbnailActionButton(
-                                systemName: isRecognizingText ? "hourglass" : "text.viewfinder",
-                                help: isRecognizingText ? "Recognizing text" : "Copy text from capture",
-                                isHovered: hoveredOverlayAction == .copyText,
-                                action: onCopyText
-                            )
-                            .disabled(isRecognizingText)
-                            .onHover { setHoveredOverlayAction(.copyText, hovering: $0) }
-
-                            thumbnailActionButton(
-                                systemName: "scribble.variable",
-                                help: "Edit annotations",
-                                isHovered: hoveredOverlayAction == .edit,
-                                action: onEdit
-                            )
-                            .onHover { setHoveredOverlayAction(.edit, hovering: $0) }
-
-                            thumbnailActionButton(
-                                systemName: "trash",
-                                help: "Delete capture",
-                                isHovered: hoveredOverlayAction == .delete,
-                                isDestructive: true,
-                                action: { showDeleteConfirm = true }
-                            )
-                            .onHover { setHoveredOverlayAction(.delete, hovering: $0) }
-                            .confirmationDialog(
-                                "Delete this capture?",
-                                isPresented: $showDeleteConfirm,
-                                titleVisibility: .visible
-                            ) {
-                                Button("Delete", role: .destructive) {
-                                    onDelete()
-                                }
-                                Button("Cancel", role: .cancel) {}
-                            } message: {
-                                Text("This action cannot be undone.")
-                            }
-
-                            selectionButton
-                        }
-                        .opacity(isCellHovered ? 1 : 0)
-                        .allowsHitTesting(isCellHovered)
-                        .animation(.easeOut(duration: 0.12), value: isCellHovered)
-                    }
-                    .padding(4)
-
-                    Spacer()
-                }
-
-                VStack {
-                    HStack {
-                        Spacer()
-                        selectionButton
-                            .opacity(isCellHovered ? 0 : 1)
-                    }
-                    .padding(4)
-
-                    Spacer()
-                }
-
-                // Transient helper text for the currently-hovered overlay button.
-                // Lives inside the thumbnail so it disappears with the icon strip
-                // and never adds permanent vertical clutter.
-                if let label = hoveredOverlayActionLabel {
-                    VStack {
-                        Spacer()
-                        Text(label)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(
-                                Capsule()
-                                    .fill(Color.black.opacity(0.78))
-                            )
-                            .overlay(
-                                Capsule()
-                                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
-                            )
-                            .padding(.bottom, 6)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                }
-            }
-            .animation(.easeOut(duration: 0.12), value: hoveredOverlayAction)
-
-            Button {
-                onCopy()
-            } label: {
-                Label(isCopied ? "Copied" : "Copy Path", systemImage: isCopied ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(copyButtonBackground)
-                    )
-            }
-            .buttonStyle(.plain)
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-            .onHover { isCopyHovered = $0 }
-            .help("Copy capture path")
-
-            Button {
-                onCopyText()
-            } label: {
-                Label(copyTextTitle, systemImage: copyTextIcon)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(copyTextButtonBackground)
-                    )
-            }
-            .buttonStyle(.plain)
-            .disabled(isRecognizingText)
-            .contentShape(RoundedRectangle(cornerRadius: 6))
-            .onHover { isFullWidthCopyTextHovered = $0 }
-            .help("Copy detected text from capture")
-
-            // Name row with inline rename
-            HStack(spacing: 4) {
-                if isEditingName {
+            if isEditingName {
+                HStack(spacing: DesignTokens.Spacing.xSmall) {
                     TextField("", text: $draftName, onCommit: commitRename)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 9))
+                        .textFieldStyle(.plain)
+                        .font(DesignTokens.Typography.mono)
                         .focused($nameFieldFocused)
                         .onExitCommand(perform: cancelRename)
-                    Button {
-                        cancelRename()
-                    } label: {
+                    Button(action: cancelRename) {
                         Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                            .font(DesignTokens.Typography.labelMedium)
                     }
                     .buttonStyle(.plain)
-                    .help("Cancel")
-                } else {
-                    Text((entry.filename as NSString).deletingPathExtension)
-                        .font(.system(size: 9))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        startRename()
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(isRenameHovered ? Color.accentColor : Color.secondary)
-                            .frame(width: 22, height: 22)
-                            .background(
-                                RoundedRectangle(cornerRadius: 5)
-                                    .fill(isRenameHovered ? Color.accentColor.opacity(0.12) : Color.clear)
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 5))
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { isRenameHovered = $0 }
-                    .help("Rename capture")
                 }
+                .padding(.horizontal, DesignTokens.Spacing.small)
+                .frame(height: DesignTokens.Size.renameFieldHeight)
+                .background(DesignTokens.Colors.surface2)
+                .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.thumbnail))
+            } else {
+                Text(humanizedLabel)
+                    .font(DesignTokens.Typography.label)
+                    .foregroundStyle(DesignTokens.Colors.secondaryLabel)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .contextMenu {
@@ -587,137 +533,62 @@ private struct CaptureCell: View {
             Button {
                 onToggleSelected()
             } label: {
-                Label(isSelected ? "Deselect" : "Select", systemImage: isSelected ? "checkmark.square.fill" : "square")
+                Label(
+                    isSelected ? "Deselect" : "Select",
+                    systemImage: isSelected ? "checkmark.square.fill" : "square"
+                )
             }
             Divider()
             Button(role: .destructive) {
-                onDelete()
+                showDeleteConfirm = true
             } label: {
                 Label("Delete", systemImage: "trash")
             }
         }
+        .confirmationDialog(
+            "Delete this capture?",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                onDelete()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This action cannot be undone.")
+        }
         .task(id: entry.filename) {
             thumbnail = await viewModel.thumbnailImage(for: entry)
-        }
-        .onHover { isCellHovered = $0 }
-    }
-
-    private func thumbnailActionButton(
-        systemName: String,
-        help: String,
-        isHovered: Bool,
-        isDestructive: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(isDestructive && isHovered ? Color.red : Color.white)
-                .frame(width: 22, height: 22)
-                .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(isHovered ? Color.black.opacity(0.76) : Color.black.opacity(0.56))
+            let source = NSImage(contentsOfFile: viewModel.fullPath(for: entry))
+            if let cgImage = source?.cgImage(
+                forProposedRect: nil,
+                context: nil,
+                hints: nil
+            ) {
+                imageDimensions = NSSize(
+                    width: cgImage.width,
+                    height: cgImage.height
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.white.opacity(isHovered ? 0.30 : 0.14), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .contentShape(RoundedRectangle(cornerRadius: 6))
-        .help(help)
-    }
-
-    private var selectionButton: some View {
-        Button(action: onToggleSelected) {
-            Image(systemName: isSelected ? "checkmark.square.fill" : "square")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(isSelected ? Color.accentColor : Color.white)
-                .frame(width: 22, height: 22)
-                .background(
-                    RoundedRectangle(cornerRadius: 6)
-                        .fill(Color.black.opacity(isSelected ? 0.78 : 0.56))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .stroke(Color.white.opacity(isSelected ? 0.34 : 0.18), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
-        .contentShape(RoundedRectangle(cornerRadius: 6))
-        .help(isSelected ? "Deselect capture" : "Select capture for Copy All")
-    }
-
-    private var thumbnailBorderColor: Color {
-        if isCopied { return Color.green }
-        if isSelected { return Color.accentColor }
-        return Color.clear
-    }
-
-    private var thumbnailBorderWidth: CGFloat {
-        isCopied || isSelected ? 2 : 0
-    }
-
-    private var copyButtonBackground: Color {
-        if isCopyHovered {
-            return Color.black.opacity(0.78)
-        }
-        if isCopied {
-            return Color.green.opacity(0.82)
-        }
-        return Color.accentColor.opacity(0.82)
-    }
-
-    private var copyTextTitle: String {
-        if isRecognizingText { return "Reading Text" }
-        if isTextCopied { return "Text Copied" }
-        if isNoText { return "No Text" }
-        return "Copy Text"
-    }
-
-    private var copyTextIcon: String {
-        if isRecognizingText { return "hourglass" }
-        if isTextCopied { return "checkmark" }
-        if isNoText { return "exclamationmark.triangle" }
-        return "text.viewfinder"
-    }
-
-    private var copyTextButtonBackground: Color {
-        if isNoText { return Color.orange.opacity(0.86) }
-        if isTextCopied { return Color.green.opacity(0.82) }
-        if isFullWidthCopyTextHovered || isRecognizingText { return Color.black.opacity(0.78) }
-        return Color.blue.opacity(0.82)
-    }
-
-    private var hoveredOverlayActionLabel: String? {
-        guard isCellHovered, let action = hoveredOverlayAction else { return nil }
-        switch action {
-        case .preview:
-            return "Preview"
-        case .copyText:
-            if isRecognizingText { return "Reading Text…" }
-            if isTextCopied { return "Text Copied" }
-            if isNoText { return "No Text Found" }
-            return "Copy Text"
-        case .edit:
-            return "Edit Annotations"
-        case .delete:
-            return "Delete"
+            }
         }
     }
 
-    private func setHoveredOverlayAction(_ action: ThumbnailAction, hovering: Bool) {
-        if hovering {
-            hoveredOverlayAction = action
-        } else if hoveredOverlayAction == action {
-            hoveredOverlayAction = nil
+    private var humanizedLabel: String {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        let relative = formatter.localizedString(for: entry.capturedAt, relativeTo: Date())
+        guard let imageDimensions else {
+            return relative
         }
+        return "\(relative) · \(Int(imageDimensions.width))×\(Int(imageDimensions.height))"
     }
 
     private func startRename() {
         draftName = (entry.filename as NSString).deletingPathExtension
         isEditingName = true
-        DispatchQueue.main.async { nameFieldFocused = true }
+        DispatchQueue.main.async {
+            nameFieldFocused = true
+        }
     }
 
     private func commitRename() {
@@ -738,9 +609,5 @@ private struct CaptureCell: View {
         isEditingName = false
         nameFieldFocused = false
         draftName = ""
-    }
-
-    private func dragProvider() -> NSItemProvider {
-        viewModel.makeDragProvider(for: entry)
     }
 }

@@ -1,5 +1,24 @@
 # ImageGrab — Progress Log
 
+## 2026-07-29 — Full redesign on token system (Kimi-designed, Sam-approved)
+
+DesignTokens (3 dark surfaces, one accent #5E9EFF, radii/spacing sets, one
+shadow) + shared components (IconButton/SwatchPicker/ThumbCard/HUDCapsule);
+all 8 review proposals: dark-first surfaces (yellow canvas stroke gone),
+floating HUD-capsule toolbar (NOPE! stamp now hand.raised.slash icon, sliders
+in popover, hints as toasts), de-chromed grid (hover glass buttons, human
+labels), one-accent button hierarchy, glass capture strip (148pt), popover
+header/count-pill/footer, swatch selection states, spacing/type token pass.
+
+Verifier (Sonnet, cross-vendor) caught in round 1: dropped per-capture delete
+confirmation (blocker — permanent removeItem with no dialog), lost one-click
+OCR/annotate, dead OCR feedback state, missing grid rename parity. All four
+restored in rev1. Sanctioned deltas: Clear-All >5 confirmation, strip 220→148,
+headline sentence-boundary improvement, count pill Mono 11 (not 10).
+
+Workers: Codex Terra high (build) + medium (rev1); design source Kimi K3
+review; behaviour-preservation verified pre/post-image by Sonnet. 80/80 tests.
+
 ## 2026-07-27 — Decision: ImageGrab becomes a panel in a unified mini-app bar
 
 **Status: designed, not started. No code written yet.**

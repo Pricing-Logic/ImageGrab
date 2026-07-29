@@ -23,10 +23,19 @@ final class CaptureStripWindow: NSPanel {
     /// strip doesn't vanish mid-edit if the cursor drifts off it.
     private var isEditingName = false
 
-    init(viewModel: PopoverViewModel, height: CGFloat = 220, onClose: @escaping () -> Void) {
+    init(
+        viewModel: PopoverViewModel,
+        height: CGFloat = DesignTokens.Size.stripHeight,
+        onClose: @escaping () -> Void
+    ) {
         self.stripHeight = height
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 1000, height: height),
+            contentRect: NSRect(
+                x: .zero,
+                y: .zero,
+                width: DesignTokens.Size.stripInitialWidth,
+                height: height
+            ),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -68,7 +77,7 @@ final class CaptureStripWindow: NSPanel {
         setFrame(hidden, display: false)
         orderFrontRegardless()
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.18
+            context.duration = DesignTokens.Motion.stripPresent
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             animator().setFrame(shown, display: true)
         }, completionHandler: { [weak self] in
@@ -83,7 +92,7 @@ final class CaptureStripWindow: NSPanel {
 
         let hidden = NSRect(x: frame.minX, y: frame.maxY, width: frame.width, height: frame.height)
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.15
+            context.duration = DesignTokens.Motion.stripDismiss
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             animator().setFrame(hidden, display: true)
         }, completionHandler: { [weak self] in
