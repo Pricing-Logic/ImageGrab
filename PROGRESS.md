@@ -1,5 +1,14 @@
 # ImageGrab — Progress Log
 
+## 2026-07-29 — Text-tool swatch clarity (Sam: "black text on black background")
+
+Callbacks were independent all along; the real regression was two
+identical unlabeled swatch rows plus lost pre-redesign defaults. Restored
+red foreground / white text-background defaults (token: textDefaults),
+added textformat / a.square.fill glyph prefixes + per-picker tooltips,
+and a click-through test asserting the two pickers keep distinct
+properties and rings. 83/83 tests.
+
 ## 2026-07-29 — Invisible toolbar SOLVED: CALayer cornerRadius 999
 
 Three rounds deep, the real cause: DesignTokens.Radius.pill (999) assigned
