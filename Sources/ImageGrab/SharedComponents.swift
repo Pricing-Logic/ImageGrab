@@ -1,6 +1,15 @@
 import AppKit
 import SwiftUI
 
+extension DesignTokens.Colors {
+    static let warningNS = NSColor.systemOrange
+    static let warning = SwiftUI.Color(nsColor: warningNS)
+}
+
+extension DesignTokens.Motion {
+    static let ocrFeedback: TimeInterval = 1.2
+}
+
 /// A token-styled 28pt capsule icon control used by AppKit surfaces.
 final class IconButton: NSButton {
     var isSelectedState = false {
@@ -276,8 +285,49 @@ struct ThumbCard: View {
     let onCopy: () -> Void
     let onSelect: (() -> Void)?
     let onRename: (() -> Void)?
+    let onCopyText: (() -> Void)?
+    let onEditAnnotations: (() -> Void)?
+    let isRecognizingText: Bool
+    let textCopySucceeded: Bool
+    let textCopyFailed: Bool
 
     @State private var isHovered = false
+
+    init(
+        image: NSImage?,
+        width: CGFloat,
+        height: CGFloat,
+        radius: CGFloat,
+        isSelected: Bool,
+        isLifted: Bool,
+        copySucceeded: Bool,
+        onPreview: @escaping () -> Void,
+        onCopy: @escaping () -> Void,
+        onSelect: (() -> Void)?,
+        onRename: (() -> Void)?,
+        onCopyText: (() -> Void)? = nil,
+        onEditAnnotations: (() -> Void)? = nil,
+        isRecognizingText: Bool = false,
+        textCopySucceeded: Bool = false,
+        textCopyFailed: Bool = false
+    ) {
+        self.image = image
+        self.width = width
+        self.height = height
+        self.radius = radius
+        self.isSelected = isSelected
+        self.isLifted = isLifted
+        self.copySucceeded = copySucceeded
+        self.onPreview = onPreview
+        self.onCopy = onCopy
+        self.onSelect = onSelect
+        self.onRename = onRename
+        self.onCopyText = onCopyText
+        self.onEditAnnotations = onEditAnnotations
+        self.isRecognizingText = isRecognizingText
+        self.textCopySucceeded = textCopySucceeded
+        self.textCopyFailed = textCopyFailed
+    }
 
     var body: some View {
         ZStack {
@@ -293,10 +343,10 @@ struct ThumbCard: View {
                     .foregroundStyle(DesignTokens.Colors.secondaryLabel)
             }
 
-            if isHovered {
+            if showsActions {
                 DesignTokens.Colors.scrim
 
-                HStack(spacing: DesignTokens.Spacing.small) {
+                HStack(spacing: DesignTokens.Spacing.xSmall) {
                     glassAction(
                         symbol: "eye",
                         help: "Preview capture",
@@ -307,6 +357,16 @@ struct ThumbCard: View {
                         help: "Copy capture path",
                         action: onCopy
                     )
+                    if let onCopyText {
+                        ocrGlassAction(action: onCopyText)
+                    }
+                    if let onEditAnnotations {
+                        glassAction(
+                            symbol: "pencil.and.outline",
+                            help: "Edit annotations",
+                            action: onEditAnnotations
+                        )
+                    }
                     if let onRename {
                         glassAction(
                             symbol: "pencil",
@@ -369,7 +429,11 @@ struct ThumbCard: View {
             y: DesignTokens.Elevation.y
         )
         .onHover { isHovered = $0 }
-        .animation(.easeOut(duration: DesignTokens.Motion.hoverFade), value: isHovered)
+        .animation(.easeOut(duration: DesignTokens.Motion.hoverFade), value: showsActions)
+    }
+
+    private var showsActions: Bool {
+        isHovered || isRecognizingText || textCopySucceeded || textCopyFailed
     }
 
     private func glassAction(
@@ -396,5 +460,69 @@ struct ThumbCard: View {
         }
         .buttonStyle(.plain)
         .help(help)
+    }
+
+    private func ocrGlassAction(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Group {
+                if isRecognizingText {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(DesignTokens.Colors.label)
+                } else {
+                    Image(systemName: ocrSymbol)
+                        .font(DesignTokens.Typography.labelMedium)
+                        .foregroundStyle(ocrForeground)
+                }
+            }
+            .frame(
+                width: DesignTokens.Size.glassButton,
+                height: DesignTokens.Size.glassButton
+            )
+            .background(DesignTokens.Colors.glassButton)
+            .clipShape(Circle())
+            .overlay(
+                Circle().stroke(
+                    DesignTokens.Colors.hairline,
+                    lineWidth: DesignTokens.Size.hairline
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isRecognizingText)
+        .help(ocrHelp)
+    }
+
+    private var ocrSymbol: String {
+        if textCopySucceeded {
+            return "checkmark"
+        }
+        if textCopyFailed {
+            return "exclamationmark.triangle"
+        }
+        return "textformat"
+    }
+
+    private var ocrForeground: Color {
+        if textCopySucceeded {
+            return DesignTokens.Colors.accent
+        }
+        if textCopyFailed {
+            return DesignTokens.Colors.warning
+        }
+        return DesignTokens.Colors.label
+    }
+
+    private var ocrHelp: String {
+        if isRecognizingText {
+            return "Recognizing text"
+        }
+        if textCopySucceeded {
+            return "Text copied"
+        }
+        if textCopyFailed {
+            return "No text found"
+        }
+        return "Copy text"
     }
 }

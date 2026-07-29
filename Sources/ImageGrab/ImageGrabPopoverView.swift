@@ -389,7 +389,7 @@ public struct ImageGrabPopoverView: View {
             if success {
                 copiedTextID = entry.id
                 DispatchQueue.main.asyncAfter(
-                    deadline: .now() + DesignTokens.Motion.copyFeedback
+                    deadline: .now() + DesignTokens.Motion.ocrFeedback
                 ) {
                     if copiedTextID == entry.id {
                         copiedTextID = nil
@@ -398,7 +398,7 @@ public struct ImageGrabPopoverView: View {
             } else {
                 noTextID = entry.id
                 DispatchQueue.main.asyncAfter(
-                    deadline: .now() + DesignTokens.Motion.copyFeedback
+                    deadline: .now() + DesignTokens.Motion.ocrFeedback
                 ) {
                     if noTextID == entry.id {
                         noTextID = nil
@@ -444,6 +444,7 @@ private struct CaptureCell: View {
 
     @State private var thumbnail: NSImage?
     @State private var imageDimensions: NSSize?
+    @State private var showDeleteConfirm = false
     @State private var isEditingName = false
     @State private var draftName = ""
     @FocusState private var nameFieldFocused: Bool
@@ -461,7 +462,12 @@ private struct CaptureCell: View {
                 onPreview: onQuickView,
                 onCopy: onCopy,
                 onSelect: onToggleSelected,
-                onRename: nil
+                onRename: startRename,
+                onCopyText: onCopyText,
+                onEditAnnotations: onEdit,
+                isRecognizingText: isRecognizingText,
+                textCopySucceeded: isTextCopied,
+                textCopyFailed: isNoText
             )
             .onDrag { viewModel.makeDragProvider(for: entry) }
             .help("Drag to insert this capture")
@@ -534,10 +540,22 @@ private struct CaptureCell: View {
             }
             Divider()
             Button(role: .destructive) {
-                onDelete()
+                showDeleteConfirm = true
             } label: {
                 Label("Delete", systemImage: "trash")
             }
+        }
+        .confirmationDialog(
+            "Delete this capture?",
+            isPresented: $showDeleteConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Delete", role: .destructive) {
+                onDelete()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This action cannot be undone.")
         }
         .task(id: entry.filename) {
             thumbnail = await viewModel.thumbnailImage(for: entry)
