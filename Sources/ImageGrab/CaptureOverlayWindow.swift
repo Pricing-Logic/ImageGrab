@@ -77,7 +77,7 @@ final class CapturePreviewWindow: NSWindow {
         self.onSave = onSave
         self.onCancel = onCancel
 
-        let screen = NSScreen.main ?? NSScreen.screens[0]
+        let screen = Self.screenContainingMouse() ?? NSScreen.main ?? NSScreen.screens[0]
         let maxW = screen.frame.width * DesignTokens.Size.previewScreenFraction
         let maxH = screen.frame.height * DesignTokens.Size.previewScreenFraction
         let imgW = image.size.width
@@ -93,11 +93,9 @@ final class CapturePreviewWindow: NSWindow {
         let windowW = max(displayW, DesignTokens.Size.minimumPreviewWidth)
         let totalH = displayH + bottomBarH + toolbarAreaH
 
-        let windowRect = NSRect(
-            x: (screen.frame.width - windowW) / 2,
-            y: (screen.frame.height - totalH) / 2,
-            width: windowW,
-            height: totalH
+        let windowRect = Self.centeredWindowRect(
+            screenFrame: screen.frame,
+            windowSize: NSSize(width: windowW, height: totalH)
         )
 
         super.init(
@@ -217,6 +215,20 @@ final class CapturePreviewWindow: NSWindow {
         initialFirstResponder = overlay
         filenameField.stringValue = initialBaseName ?? defaultCaptureBaseName()
         writeDebugHierarchyDumpIfRequested()
+    }
+
+    static func centeredWindowRect(screenFrame: NSRect, windowSize: NSSize) -> NSRect {
+        NSRect(
+            x: screenFrame.midX - (windowSize.width / 2),
+            y: screenFrame.midY - (windowSize.height / 2),
+            width: windowSize.width,
+            height: windowSize.height
+        )
+    }
+
+    private static func screenContainingMouse() -> NSScreen? {
+        let mouseLocation = NSEvent.mouseLocation
+        return NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) })
     }
 
     private func writeDebugHierarchyDumpIfRequested() {

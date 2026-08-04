@@ -1,5 +1,18 @@
 # ImageGrab — Progress Log
 
+## 2026-08-04 — Preview window lands on the screen you captured on
+
+Sam: capture started on the Dell, preview appeared on the MacBook.
+Double bug in CapturePreviewWindow.init: NSScreen.main picked the
+primary display (key-window screen, so effectively always the MacBook
+for a menu-bar app), AND the centring maths ignored screen.frame.origin,
+which is only (0,0) on the primary — either bug alone lands the window
+on the MacBook. Now targets the screen containing the mouse (same
+pattern as QuickViewPanel.screenContainingMouse) with main/screens[0]
+fallback, centred via a pure origin-aware helper centeredWindowRect
+covered by 3 unit tests (origin 0,0 / negative-x / positive-x screens).
+86/86 tests. App rebuilt + installed, real-identity signature intact.
+
 ## 2026-07-29 — Text-tool swatch clarity (Sam: "black text on black background")
 
 Callbacks were independent all along; the real regression was two
