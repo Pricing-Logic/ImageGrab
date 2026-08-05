@@ -174,6 +174,10 @@ final class CapturePreviewWindow: NSWindow {
         overlay.onSelectionChanged = { [weak self] in
             self?.refreshAnnotationControls()
         }
+        overlay.onTextEditingChanged = { [weak self] isEditing in
+            guard isEditing else { return }
+            self?.showHintToast("Voxary ready — hold right ⌥ and speak")
+        }
         annotationOverlay = overlay
         clippedCanvas.addSubview(overlay)
 
@@ -268,7 +272,11 @@ final class CapturePreviewWindow: NSWindow {
             ("pencil.tip", "Pen", "Draw freehand"),
             ("rectangle.dashed", "Box", "Draw a box"),
             ("arrow.up.right", "Arrow", "Draw an arrow; click again for head and tail settings"),
-            ("textformat", "Text", "Add editable text"),
+            (
+                "textformat",
+                "Text",
+                "Add editable text; hold right Option to dictate with Voxary"
+            ),
             ("circle.hexagongrid.fill", "Blur", "Draw pixel blur; click again for strength"),
             ("number.circle.fill", "Numbered badge", "Drop numbered step badges"),
             ("hand.raised.slash", "NOPE! stamp", "Add a movable NOPE! badge")
@@ -1009,7 +1017,7 @@ final class CapturePreviewWindow: NSWindow {
         guard showHint else { return }
         switch effectiveTool {
         case .text:
-            showHintToast("Scroll text to resize")
+            showHintToast("Click image, then use right ⌥ for Voxary")
         case .badge:
             showHintToast("Click to place NOPE! badge")
         case .numberBadge:

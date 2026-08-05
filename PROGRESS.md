@@ -1,5 +1,27 @@
 # ImageGrab — Progress Log
 
+## 2026-08-05 — GitHub guide and M3 Ultra visual QA refresh
+
+Opened the signed app in macOS VMs hosted on the M3 Ultra, exercised the live
+library, context menu, Quick View, annotation/Voxary flow, rearrange mode, OCR,
+and capture strip, then replaced all six stale screenshots and added dedicated
+OCR and Quick View assets. README is now a complete first-use and reference guide:
+real hotkeys/timers, every tool, Voxary, permissions, storage/privacy, clipboard
+payloads, build/release steps, and honest current limitations. `swift test` passes
+88/88; a fresh release build verifies with Team `WAA9GY9XKP`, bundle identifier
+`com.samueltucker.imagegrab`, arm64 architecture, and macOS 13 minimum deployment.
+
+## 2026-08-05 — Voxary dictation enabled in text annotations
+
+ImageGrab's in-place text editor now handles Voxary's synthetic Cmd+V directly,
+without depending on an Edit menu (the app is menu-bar-only and has no main menu).
+Selecting Text explains the two-step flow; once a text point is placed, a toast says
+`Voxary ready — hold right ⌥ and speak`, and the editor exposes the same instruction
+to Accessibility. Paste routing is covered with an isolated named pasteboard so tests
+do not touch the user's live clipboard. 88/88 tests pass; the app was rebuilt,
+installed, signed with Team `WAA9GY9XKP`, and relaunched from
+`/Users/sam/Applications/ImageGrab.app`.
+
 ## 2026-08-04 — Preview window lands on the screen you captured on
 
 Sam: capture started on the Dell, preview appeared on the MacBook.

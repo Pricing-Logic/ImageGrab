@@ -4,6 +4,60 @@ import XCTest
 
 @MainActor
 final class AnnotationOverlayViewTests: XCTestCase {
+    func testTextEditorAcceptsVoxaryCommandVPaste() throws {
+        let editor = AnnotationTextView(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+        editor.string = "Start end"
+        editor.setSelectedRange(NSRange(location: 6, length: 0))
+
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("ImageGrabTests.Voxary.\(UUID().uuidString)")
+        )
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("spoken ", forType: .string))
+        editor.insertionPasteboard = pasteboard
+
+        let commandV = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: .command,
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "v",
+            charactersIgnoringModifiers: "v",
+            isARepeat: false,
+            keyCode: 9
+        ))
+
+        XCTAssertTrue(editor.performKeyEquivalent(with: commandV))
+        XCTAssertEqual(editor.string, "Start spoken end")
+    }
+
+    func testTextEditorDoesNotTreatModifiedVoxaryShortcutAsPaste() throws {
+        let editor = AnnotationTextView(frame: NSRect(x: 0, y: 0, width: 240, height: 80))
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("ImageGrabTests.Voxary.\(UUID().uuidString)")
+        )
+        pasteboard.clearContents()
+        XCTAssertTrue(pasteboard.setString("spoken", forType: .string))
+
+        let optionCommandV = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [.command, .option],
+            timestamp: 0,
+            windowNumber: 0,
+            context: nil,
+            characters: "v",
+            charactersIgnoringModifiers: "v",
+            isARepeat: false,
+            keyCode: 9
+        ))
+
+        XCTAssertFalse(editor.insertPlainText(for: optionCommandV, from: pasteboard))
+        XCTAssertEqual(editor.string, "")
+    }
+
     func testBoxAnnotationCanBeDraggedAfterSelection() throws {
         let overlay = makeOverlay()
 

@@ -561,9 +561,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelega
         viewModel?.refresh()
         viewModel?.updateCaptureStatus("Capture: saved")
 
-        // Show popover as feedback
-        if let button = statusItem?.button, let popover, !popover.isShown {
-            showPopover(relativeTo: button)
-        }
+        // No automatic popover on save — the popover only opens when the
+        // user clicks the status-item button.
     }
 }

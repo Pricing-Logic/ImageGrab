@@ -1,68 +1,263 @@
 # ImageGrab
 
-A lightweight macOS menu bar app for fast native screenshots, quick markup, OCR, and drag-and-drop sharing.
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-111827?logo=apple)](https://github.com/Samuel-Tucker/ImageGrab)
+[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](Package.swift)
+[![License: MIT](https://img.shields.io/badge/License-MIT-5E9EFF.svg)](LICENSE)
+[![Latest release](https://img.shields.io/github/v/release/Samuel-Tucker/ImageGrab?display_name=tag)](https://github.com/Samuel-Tucker/ImageGrab/releases/latest)
 
-## Screenshots
+ImageGrab is a fast, local-first macOS menu bar app for capturing a region or screen, marking it up, extracting text, and getting the result into another app.
 
-| Preview Window | Annotation Tools |
-|:-:|:-:|
-| ![Preview Window](Screenshots/preview-window.png) | ![Annotations](Screenshots/annotations.png) |
+It stays out of the Dock, keeps a visual shelf of the 50 most recent captures, and puts the complete capture-to-share workflow in one place.
 
-| Thumbnail Grid | Context Menu |
-|:-:|:-:|
-| ![Popover Grid](Screenshots/popover-grid.png) | ![Context Menu](Screenshots/context-menu.png) |
+![ImageGrab annotation editor with Voxary-ready text entry](Screenshots/preview-window.png)
 
-Hot-corner capture strip — drag a capture out, copy its path, or rename it inline:
+The screenshots in this README were captured from the built app in a macOS virtual machine hosted on an Apple M3 Ultra.
 
-![Capture Strip](Screenshots/capture-strip.png)
+## Contents
 
-Rearrange mode — lift regions of the screenshot into draggable sprites and move them; the holes show where they came from:
+- [The workflow](#the-workflow)
+- [Capture](#capture)
+- [Preview and annotation editor](#preview-and-annotation-editor)
+- [Voice-to-text with Voxary](#voice-to-text-with-voxary)
+- [Rearrange mode](#rearrange-mode)
+- [OCR](#ocr)
+- [Capture library](#capture-library)
+- [Quick View](#quick-view)
+- [Capture strip](#capture-strip)
+- [Sharing](#sharing)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Permissions](#permissions)
+- [Storage and privacy](#storage-and-privacy)
+- [Install](#install)
+- [Build, test, and release](#build-test-and-release)
+- [Current limitations](#current-limitations)
 
-![Rearrange Mode](Screenshots/rearrange-mode.png)
+## The workflow
 
-## Features
+1. Launch ImageGrab. A camera/viewfinder icon appears in the macOS menu bar; there is no Dock icon.
+2. Press `Ctrl+Cmd+G` to select a region, or `Opt+Cmd+G` to capture the full screen.
+3. Review the result in the preview window.
+4. Annotate, blur, rearrange, rename, or extract text if needed.
+5. Choose **Save** or **Save & Copy**.
+6. Open the menu bar library to preview, copy, drag, rename, edit, or remove the saved capture.
 
-- **Global hotkeys** — Press `Ctrl+Cmd+G` for region capture or `Opt+Cmd+G` for full-screen capture. `Opt+G` is still attempted as a legacy region shortcut on systems that do not reserve it.
-- **Popover capture buttons** — Start region or full-screen capture from the menu bar popover if a global shortcut is unavailable
-- **Delayed capture** — Choose `Now`, `3s`, `5s`, or `10s` from the menu bar popover before your next capture
-- **Preview before saving** — Review every capture before it is written to disk
-- **Copy Text / OCR** — Extract text from a preview or saved capture using Apple Vision, then copy it to the clipboard
-- **Annotation tools** — Pen, box, arrow, text, pixel blur, numbered step badges (each click drops 1, 2, 3…), and a movable "NOPE!" badge stamp, with color presets plus a text background picker
-- **Arrow styling** — Sliders for arrow head size and tail thickness; blur strength is adjustable per blur region
-- **Movable annotations** — Click existing text, boxes, arrows, or pen strokes to reposition them; selecting an annotation syncs the toolbar to its color and settings so edits apply to it directly
-- **Rearrange mode** — Lift regions of a screenshot into draggable sprites and move them around the image before saving
-- **Hot-corner capture strip** — Park the pointer in the top-right band of the configured work display (under the menu bar status icons) to drop down a strip of recent captures; drag one out, copy its path, or rename it inline. The zone hugs the top-right so it stays clear of macOS drag-to-top and Spaces gestures.
-- **Pinned popover & multi-select** — Pin the menu bar popover open and select multiple captures to copy together
-- **Editable text markup** — Click text annotations to reopen editing, then adjust font size with `Cmd+=`, `Cmd+-`, or the scroll wheel
-- **Quick view panel** — Hover a thumbnail and click the eye icon for a floating larger preview
-- **Thumbnail grid** — Browse up to 50 recent captures from the menu bar popover
-- **Rename and edit later** — Rename saved captures inline or reopen them for annotation edits
-- **Drag and drop** — Drag captures into chat apps, Gmail, Slack, Discord, browsers, Finder, terminals, and Electron apps
-- **Context menu** — Preview, copy path (also carries the image for paste-into-web-apps), copy text, edit annotations, reveal in Finder, rename, or delete any capture
-- **Compatible output** — Saves PNG files for reliable drag-and-drop uploads into chat, email, and browser apps
+ImageGrab uses the native macOS `/usr/sbin/screencapture` process and opens the preview on the display where the capture was initiated.
 
-## Requirements
+## Capture
 
-- macOS 13+
-- macOS screenshot permissions if prompted by the system
+| Method | What it does |
+|---|---|
+| `Ctrl+Cmd+G` | Starts the recommended interactive region capture. Drag the native crosshair around the area you want. |
+| `Opt+Cmd+G` | Captures the full screen. |
+| `Opt+G` | Legacy/best-effort region shortcut. Some keyboard layouts or macOS services reserve it, so use `Ctrl+Cmd+G` if it does not fire. |
+| Timer menu | In the library footer, choose **Now**, **3s**, **5s**, or **10s** before starting the next capture with a hotkey. |
 
-ImageGrab uses the built-in macOS screenshot tool for region and full-screen capture.
+Delayed captures display a countdown. Triggering capture again while a countdown is active cancels that countdown.
+
+Press `Esc` while the native region selector is active to cancel without creating a capture.
+
+## Preview and annotation editor
+
+Every successful capture opens in the dark preview window before anything is saved. The bottom bar shows the image dimensions and PNG format, lets you change the filename, and provides the final actions:
+
+| Action | Result |
+|---|---|
+| **Rearrange** | Switches to pixel-region rearrangement mode. |
+| **Copy Text** | Runs Apple Vision OCR and opens a selectable recognized-text panel. |
+| **Cancel** | Discards a new capture, or discards the current edit pass on an existing one. |
+| **Save** | Saves the composited image as PNG. |
+| **Save & Copy** | Saves the PNG and places image data, its local path, and its file URL on the clipboard. |
+
+The annotation toolbar contains:
+
+| Tool | How to use it |
+|---|---|
+| **Pen** | Drag to draw a freehand stroke. |
+| **Box** | Drag between two corners to frame an area. |
+| **Arrow** | Drag from tail to tip. Select Arrow again to adjust head size and tail thickness. |
+| **Text** | Click once to create an editable text field. Return adds a new line; `Shift+Return` or `Esc` finishes editing. |
+| **Blur** | Drag across sensitive content to apply a pixel blur. Select Blur again to change its strength. |
+| **Numbered badge** | Click to place step markers `1`, `2`, `3` and so on. |
+| **NOPE! stamp** | Click to place the high-contrast rejection stamp. |
+
+![All ImageGrab annotation tools](Screenshots/annotations.png)
+
+The first colour row controls pen, shape, badge, and text foreground colour. The second row controls the text background. Both include presets and a custom colour picker.
+
+Annotations remain editable during the current preview session:
+
+- Click an annotation to select it, then drag it to move it.
+- Selecting an item restores its colour and tool-specific controls in the toolbar.
+- Click text with the Text tool active, double-click it with another tool, or press `Return` while selected to reopen its editor.
+- Press Backspace or Forward Delete to remove the selected annotation.
+- Use `Cmd+Z` and `Cmd+Shift+Z` for undo and redo.
+- Use `Cmd+=`, `Cmd+-`, or the scroll wheel to resize text while using or editing the Text tool.
+
+Saving flattens the result into the PNG. Reopening a saved capture starts a new editable annotation pass on top of that flattened image.
+
+## Voice-to-text with Voxary
+
+Voxary is optional and remains a separate app. ImageGrab's Text tool is prepared to accept Voxary's dictated transcript directly in the active annotation editor.
+
+1. Make sure Voxary is installed, running, and configured for its right-Option push-to-talk workflow.
+2. Select **Text** in ImageGrab.
+3. Click the image where the text should start. ImageGrab shows **“Voxary ready — hold right ⌥ and speak.”**
+4. Hold the right Option key and speak.
+5. Voxary's transcript is inserted at the current caret position as normal editable text.
+6. Press `Shift+Return` or `Esc` to finish the annotation.
+
+ImageGrab explicitly handles the plain `Cmd+V` event Voxary generates, so dictation works even though this menu-bar app has no conventional Edit menu. Ordinary clipboard paste continues to work in the same text field.
+
+## Rearrange mode
+
+Rearrange is a lightweight visual mock-up tool. It changes pixels rather than understanding objects in the image.
+
+1. Click **Rearrange**.
+2. Drag a marquee around the pixels you want to lift.
+3. Drag the selected sprite to its new position.
+4. Repeat as needed; use undo, redo, or Delete for corrections.
+5. Click **Rearrange** again to return to annotations, or save the composite.
+
+The source region becomes a visible hole and the lifted pixels remain movable until save. That makes the mode useful for quickly demonstrating a proposed layout change without opening a full image editor.
+
+![A lifted screenshot region moved as a sprite](Screenshots/rearrange-mode.png)
+
+## OCR
+
+ImageGrab uses Apple's Vision framework with accurate recognition, language correction, and US English recognition enabled by default.
+
+- In the preview window, **Copy Text** opens a panel with selectable recognized text and a **Copy** button.
+- In the capture library, the text-scanner hover action or **Copy Text** context command recognizes and copies text directly, with success/no-text feedback on the card.
+- No readable text is treated as a normal “no text found” result rather than an empty clipboard write.
+
+![Apple Vision OCR result inside ImageGrab](Screenshots/ocr.png)
+
+## Capture library
+
+Click ImageGrab's menu bar icon to open the library. It is a dark two-column grid that keeps the 50 newest captures.
+
+![ImageGrab capture library](Screenshots/popover-grid.png)
+
+Hover a card to expose its quick actions. Depending on the card state, these include Quick View, copy, select, rename, OCR, and annotation editing. Drag the card itself to another app.
+
+Right-click a capture for the complete command list:
+
+- **Preview**
+- **Copy Path**
+- **Copy Text**
+- **Edit Annotations**
+- **Reveal in Finder**
+- **Rename**
+- **Select** or **Deselect**
+- **Delete**
+
+![ImageGrab capture context menu](Screenshots/context-menu.png)
+
+Other library controls:
+
+- The count beside **ImageGrab** shows how many captures are stored.
+- The pin keeps the library open while you work or drag several captures.
+- Multi-select adds a selection bar with **Copy All**.
+- **Open Folder** opens the active captures directory in Finder.
+- The timer controls the delay for the next capture.
+- **Clear All** removes the library; when more than five captures exist, ImageGrab asks for confirmation first.
+- The repeat-region button is visible but remains disabled until ImageGrab has a reusable region (see [Current limitations](#current-limitations)).
+
+Deleting a capture removes its PNG from disk. **Clear All** cannot be undone.
+
+## Quick View
+
+Click the eye on a capture card to open a larger resizable preview without entering the annotation editor.
+
+![ImageGrab Quick View panel](Screenshots/quick-view.png)
+
+The preview follows the current display, can be pinned above other windows, and otherwise closes on `Esc` or when you click outside it.
+
+## Capture strip
+
+On the configured work display, moving the pointer into the top-right band slides down a full-width shelf of recent captures.
+
+![ImageGrab hot-corner capture strip](Screenshots/capture-strip.png)
+
+The strip does not activate ImageGrab or steal focus. You can preview a capture, copy its path, rename it inline, or drag it directly into the app underneath. It stays open during a drag or rename, closes with `Esc` or its close button, and hides after the pointer has remained away for 10 seconds.
+
+The current build intentionally enables this trigger only when macOS reports a display whose localized name contains `DELL U4025QW`. Other displays continue to use the menu bar library. See [Current limitations](#current-limitations).
+
+## Sharing
+
+ImageGrab is designed around clipboard and drag-and-drop interoperability:
+
+- **Save & Copy** publishes PNG image data plus the saved file path and file URL.
+- **Copy Path** also carries image data when possible, so the same copy can paste into a terminal, Finder-aware field, browser upload surface, or image-aware app.
+- **Copy All** publishes one pasteboard item per selected image.
+- Drag providers advertise a PNG/file representation, image data, and a plain-text path.
+
+This is intended to work with chat apps, email clients, Slack, Discord, browsers, Finder, terminals, Electron apps, and other macOS drop targets.
+
+## Keyboard shortcuts
+
+| Shortcut | Context | Action |
+|---|---|---|
+| `Ctrl+Cmd+G` | Global | Start region capture. |
+| `Opt+G` | Global, best effort | Start region capture through the legacy/fallback route. |
+| `Opt+Cmd+G` | Global | Start full-screen capture. |
+| `Cmd+Z` | Preview | Undo the last annotation or rearrange action. |
+| `Cmd+Shift+Z` | Preview | Redo the last undone action. |
+| `Return` | Preview | Save & Copy. |
+| `Return` | Active text editor | Insert a new line. |
+| `Shift+Return` | Active text editor | Finish the text annotation. |
+| `Return` | Selected text annotation | Reopen that annotation for editing. |
+| `Cmd+=` / `Cmd+-` | Text tool/editor | Increase or decrease text size. |
+| Scroll wheel | Text tool/editor | Adjust text size. |
+| Backspace / Forward Delete | Selected annotation or sprite | Delete the selection. |
+| `Esc` | Text editor/selection | Finish text editing or clear the selection first. |
+| `Esc` | Preview/Quick View/strip | Cancel or close the current unpinned surface. |
+
+## Permissions
+
+macOS controls capture and global input access. ImageGrab asks only through the system permission prompts.
+
+| Permission | Why it appears | Is it required? |
+|---|---|---|
+| **Screen Recording** | Lets the macOS screenshot process return screen pixels to ImageGrab. | Required if macOS prompts and captures do not reach the preview. |
+| **Accessibility** | Supports the fallback global event route used by the legacy `Opt+G` shortcut. | Optional when `Ctrl+Cmd+G` and `Opt+Cmd+G` work for you. |
+| **Input Monitoring** | Lets the fallback event tap observe `Opt+G` on systems where Carbon cannot register it. | Optional for the recommended shortcuts. |
+
+If you denied a permission and need it later, open **System Settings → Privacy & Security**, enable ImageGrab in the relevant category, then quit and relaunch the app.
+
+Voxary manages its own microphone and automation permissions separately; ImageGrab does not record audio.
+
+## Storage and privacy
+
+Fresh installations store captures and their metadata here:
+
+```text
+~/Library/Application Support/ImageGrab/Captures/
+```
+
+The directory contains PNG files, an atomic `.metadata.json` index, and temporary `.drag-exports` only when a nonstandard source format needs a PNG export for dragging.
+
+Older development installations that already contain this directory keep using it for compatibility:
+
+```text
+~/repos/ImageGrab/captures/
+```
+
+ImageGrab has no account, analytics service, upload API, or cloud storage. Captures stay on the Mac unless you copy, drag, or upload them yourself. OCR uses Apple Vision locally. Voxary integration receives text through the clipboard; ImageGrab itself never receives microphone audio.
 
 ## Install
 
-### Manual install
+### GitHub Release
 
-The lowest-friction manual install path is the latest GitHub Release:
+Download the latest assets from [GitHub Releases](https://github.com/Samuel-Tucker/ImageGrab/releases/latest):
 
-`https://github.com/Samuel-Tucker/ImageGrab/releases/latest`
+- `ImageGrab-<version>.dmg` — open it and drag ImageGrab into `/Applications`.
+- `ImageGrab-<version>-macOS.zip` — direct app bundle archive.
+- `SHA256SUMS` — checksums for the published assets.
 
-Download `ImageGrab-<version>.dmg`, open it, then drag `ImageGrab.app` into `/Applications`.
+Public release assets may lag the newest source changes. Check the release date and notes if you need a feature documented on the repository's current branch.
 
-The release also includes `ImageGrab-<version>-macOS.zip` for direct extraction and `SHA256SUMS` for checksum verification.
-
-### Agent/source install
-
-For a coding agent or a developer building from source:
+### Build the current source
 
 ```sh
 git clone https://github.com/Samuel-Tucker/ImageGrab.git
@@ -71,102 +266,72 @@ cd ImageGrab
 open "$HOME/Applications/ImageGrab.app"
 ```
 
-The build script creates `~/Applications/ImageGrab.app`, registers it with Launch Services, and attempts to codesign it with the local `ImageGrab Dev` identity if that certificate exists. If that identity is unavailable, it applies an ad-hoc app signature so macOS sees a coherent bundle identity.
+The build script creates `~/Applications/ImageGrab.app`, registers it with Launch Services, and uses a real local codesigning identity when one is available. Otherwise, it applies an ad-hoc signature.
 
-### Current macOS note
+### Gatekeeper note
 
-The smoothest public install requires Developer ID signing and notarization. If a release is not signed/notarized, macOS may warn on first launch. In that case:
+The smoothest public install requires Developer ID signing and notarization. If macOS warns about an unsigned or unnotarized build:
 
-1. Move `ImageGrab.app` to `/Applications`
-2. Right-click the app and choose **Open**
-3. Confirm the warning once
+1. Move `ImageGrab.app` to `/Applications`.
+2. Right-click it and choose **Open**.
+3. Confirm the warning once.
 
-If macOS still blocks launch, remove quarantine manually:
+If macOS still blocks a build you trust:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/ImageGrab.app
 ```
 
-## Build
+## Build, test, and release
 
-Use this when you want a local development build rather than a GitHub Release install:
+Requirements: macOS 13 or newer, Xcode command-line tools, and Swift 6.
+
+Run the test suite:
 
 ```sh
-./Scripts/build_app.sh
+swift test
 ```
 
-For a non-destructive review build, point `APP_DIR` somewhere temporary:
+Build a temporary review app without replacing your normal installation:
 
 ```sh
-APP_DIR=/tmp/ImageGrab.app ./Scripts/build_app.sh
+APP_DIR=/tmp/ImageGrab.app REGISTER_APP=0 ./Scripts/build_app.sh
 open /tmp/ImageGrab.app
 ```
 
-To build unsigned/no-Developer-ID release assets for local testing:
+Build release assets for local verification:
 
 ```sh
-DIST_DIR=/tmp/imagegrab-release SIGN_IDENTITY=none ./Scripts/build_release_assets.sh 0.1.0
+DIST_DIR=/tmp/imagegrab-release SIGN_IDENTITY=none \
+  ./Scripts/build_release_assets.sh 0.1.0
 ```
 
-That produces an ad-hoc signed `.zip`, `.dmg`, and `SHA256SUMS`. Gatekeeper can still warn or reject unsigned, unnotarized downloads from the internet; Developer ID signing and notarization are required for the smoothest public install.
+The release script produces a `.zip`, `.dmg`, and `SHA256SUMS`, then smoke-checks the archive, disk image, app signature, Applications shortcut, and checksums. Signing/notarization setup is documented in [docs/releasing.md](docs/releasing.md).
 
-Release builds smoke-check the zip, DMG, app signature, Applications shortcut, and checksum file by default. Set `VERIFY_RELEASE_ASSETS=0` only when debugging the packaging script itself.
+### Code layout
 
-## Local Qwen Harness
+| Area | Main files |
+|---|---|
+| App lifecycle, capture, shortcuts, strip | `AppDelegate.swift`, `GlobalHotKeyManager.swift`, `RegionHotKeyEventTap.swift`, `CaptureStripWindow.swift` |
+| Library UI and sharing | `ImageGrabPopoverView.swift`, `PopoverViewModel.swift`, `CapturePasteboardWriter.swift`, `QuickViewPanel.swift` |
+| Preview and annotations | `CaptureOverlayWindow.swift`, `AnnotationOverlayView.swift` |
+| Rearrangement | `SpriteLayerView.swift` |
+| OCR | `TextRecognizer.swift`, `OCRResultPresenter.swift`, `OCRResultPopover.swift` |
+| Persistence | `CaptureStore.swift` |
+| Shared visual system | `DesignTokens.swift`, `SharedComponents.swift` |
 
-For local model experiments, this repo includes an ImageGrab-specific Qwen wrapper:
+The Swift package exposes `ImageGrabKit` plus the `ImageGrab` executable. The app combines SwiftUI for the library/strip with AppKit for global hotkeys, windows, editing, pasteboard, and drag-and-drop behavior.
 
-```sh
-bin/imagegrab-qwen status
-bin/imagegrab-qwen plan "Add Copy Text to the preview window"
-bin/imagegrab-qwen patch "Add Copy Text to the preview window"
-bin/imagegrab-qwen review
-```
+The repository also contains an optional local Qwen development harness. See [docs/qwen-harness.md](docs/qwen-harness.md); it validates generated patches with `git apply --check` and never applies them automatically.
 
-It expects the local Qwen 30B coder server from the Brain harness on port `18081`,
-gathers ImageGrab-specific file context, and checks returned patches with
-`git apply --check`. It does not apply model patches automatically. See
-[docs/qwen-harness.md](docs/qwen-harness.md).
+## Current limitations
 
-## Usage
-
-1. Press `Ctrl+Cmd+G` for a region capture or `Opt+Cmd+G` for a full-screen capture, or use the `Region` / `Full Screen` buttons in the menu bar popover.
-2. For region captures, select a screen region with the native macOS crosshair.
-3. If you need a menu, tooltip, or hover state, choose a `3s`, `5s`, or `10s` delay from the popover first.
-4. Annotate in the preview window if needed, or click `Copy Text` to extract OCR text from the capture.
-5. Click `Save` or `Save & Copy Image`.
-6. Use the menu bar popover to preview, copy paths, copy text, rename, edit, delete, or drag captures into other apps.
-
-Captures are stored in `~/Library/Application Support/ImageGrab/Captures/` for fresh installs. Existing local development installs that already have `~/repos/ImageGrab/captures/` keep using that legacy folder.
-
-## Keyboard Shortcuts
-
-| Shortcut | Action |
-|----------|--------|
-| `Ctrl+Cmd+G` | Start region capture |
-| `Opt+G` | Legacy region capture where macOS/input sources allow it |
-| `Opt+Cmd+G` | Start full-screen capture |
-| `Cmd+Z` | Undo the last committed annotation |
-| `Cmd+Shift+Z` | Redo the last undone annotation |
-| `Esc` | Cancel capture, clear selection, finish text editing, or close the capture strip |
-| `Return` | Save & Copy Image from the preview window |
-| `Cmd+=` / `Cmd+-` | Increase or decrease selected text size |
-| `Scroll wheel` | Adjust text size while using or editing the text tool |
-
-## Tech Stack
-
-Swift 6 · SwiftUI · AppKit · Swift Package Manager · Carbon hotkey API
-
-## Releasing
-
-Maintainers can build release artifacts with:
-
-```sh
-./Scripts/build_release_assets.sh v0.1.0
-```
-
-With Apple credentials configured, the workflow signs and notarizes the app. Without them, it still publishes ad-hoc signed `.zip` and `.dmg` assets from version tags with first-launch notes. Full setup details are in [docs/releasing.md](docs/releasing.md).
+- **Repeat Last Region:** the footer control and tested region model exist, but the current native interactive capture route does not retain the selected rectangle, so the control normally remains disabled.
+- **Capture strip display:** automatic top-right activation is currently scoped to a display named `DELL U4025QW`; there is not yet a user-facing display picker.
+- **Flattened edits:** annotation and rearrange layers are composited into the PNG at save time rather than stored as a separate editable project document.
+- **Release signing:** downloads without Developer ID signing and notarization can require the one-time Gatekeeper steps above.
+- **Voxary:** voice input requires the separately installed Voxary app. ImageGrab provides the compatible active text editor but does not include a speech recognizer itself.
 
 ## License
 
-MIT
+[MIT](LICENSE)
